@@ -1,0 +1,4 @@
+attached folder=/sdcard/FIRST/tracer
+init run=1 file=/sdcard/FIRST/tracer/00001-Shooter_TeleOp-20261207-191512.txt opmode=Shooter TeleOp
+start run=1 file=/sdcard/FIRST/tracer/00001-Shooter_TeleOp-20261207-191512.txt opmode=Shooter TeleOp
+stop run=1 file=/sdcard/FIRST/tracer/00001-Shooter_TeleOp-20261207-191512.txt entries=298 bytes=13247 dropped=0 truncated=false opmode=Shooter TeleOp

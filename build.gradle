@@ -1,0 +1,125 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+// JitPack serves a single-module build of github.com/ftc-agent-kit/tracer as
+// com.github.ftc-agent-kit:tracer:<tag>, and sets JITPACK=true and VERSION=<tag> for the build.
+group = 'com.github.ftc-agent-kit'
+version = System.getenv('JITPACK') == 'true' && System.getenv('VERSION') ? System.getenv('VERSION') : '0.1.0'
+
+// Compile against the FTC SDK the team runs. 12.0.0 is the target; -PftcSdk=11.0.0 checks the older one.
+def ftcSdk = findProperty('ftcSdk') ?: '12.0.0'
+
+repositories {
+    mavenCentral()
+    maven {
+        url 'https://maven.brott.dev/'
+        content { includeGroup 'com.acmerobotics.dashboard' }
+    }
+}
+
+configurations {
+    ftcSdkAar { transitive = false }
+    testAar { transitive = false }
+}
+
+dependencies {
+    ftcSdkAar "org.firstinspires.ftc:RobotCore:${ftcSdk}@aar"
+    ftcSdkAar "org.firstinspires.ftc:Hardware:${ftcSdk}@aar"
+    ftcSdkAar "org.firstinspires.ftc:FtcCommon:${ftcSdk}@aar"
+    // Tests run the real FTC Dashboard MultipleTelemetry over the Tracer's telemetry.
+    testAar 'com.acmerobotics.dashboard:dashboard:0.4.16@aar'
+}
+
+// The SDK ships as Android AARs. A plain Java build needs the classes.jar inside each one.
+def aarClasses(String taskName, Configuration aars, String dirName) {
+    def outDir = layout.buildDirectory.dir(dirName)
+    def task = tasks.register(taskName) {
+        inputs.files(aars)
+        outputs.dir(outDir)
+        doLast {
+            def out = outDir.get().asFile
+            out.deleteDir()
+            out.mkdirs()
+            aars.files.each { aar ->
+                new java.util.zip.ZipFile(aar).withCloseable { zip ->
+                    new File(out, aar.name.replace('.aar', '.jar')).withOutputStream { it << zip.getInputStream(zip.getEntry('classes.jar')) }
+                }
+            }
+        }
+    }
+    return files(outDir.map { d -> (d.asFile.listFiles() ?: [] as File[]).findAll { it.name.endsWith('.jar') }.sort() }).builtBy(task)
+}
+
+def ftcSdkJars = aarClasses('extractFtcSdk', configurations.ftcSdkAar, "aar-classes/ftc-sdk-${ftcSdk}")
+def testAarJars = aarClasses('extractTestAars', configurations.testAar, 'aar-classes/test')
+
+dependencies {
+    compileOnly ftcSdkJars
+    // Android API stubs: enough to compile against, never shipped. The hub supplies the real classes.
+    compileOnly('com.google.android:android:4.1.1.4') { transitive = false }
+    // Only so javac can read the SDK's gson annotations without a warning.
+    compileOnly 'com.google.code.gson:gson:2.10.1'
+
+    testImplementation ftcSdkJars
+    testImplementation testAarJars
+    testImplementation('com.google.android:android:4.1.1.4') { transitive = false }
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'com.google.code.gson:gson:2.10.1'
+}
+
+java {
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-Xlint:all', '-Xlint:-options', '-Xlint:-processing']
+}
+
+tasks.named('compileJava') {
+    options.release = 8
+}
+
+tasks.named('compileTestJava') {
+    options.release = 17
+}
+
+tasks.named('test') {
+    testLogging {
+        events 'passed', 'failed'
+        exceptionFormat 'full'
+    }
+}
+
+// Desktop-only cost of one recorded device command and one Tracer.log call.
+tasks.register('bench', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.ftcagentkit.tracer.TracerBench'
+    args file('bench/results.txt').absolutePath
+}
+
+// Writes samples/sample-trace.txt from a scripted OpMode run on the desktop JVM.
+tasks.register('sampleTrace', JavaExec) {
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'org.ftcagentkit.tracer.SampleTraceMain'
+    args file('samples').absolutePath
+}
+
+publishing {
+    publications {
+        release(MavenPublication) {
+            from components.java
+            artifactId = 'tracer'
+            pom {
+                licenses {
+                    license {
+                        name = 'MIT License'
+                        url = 'https://opensource.org/licenses/MIT'
+                    }
+                }
+            }
+        }
+    }
+}

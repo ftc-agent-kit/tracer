@@ -1,0 +1,468 @@
+#tracer	1
+#run	1
+#opmode	Shooter TeleOp
+#opmodeClass	org.ftcagentkit.tracer.SampleTraceMain$ShooterTeleOp
+#opmodeKind	OpMode
+#hubTime	2026-12-07 19:15:12.063 -0800
+#limits	67108864	536870912
+#columns	ms	name	value
+#device	gate	ServoImplEx	recorded
+#device	intake	DcMotorImplEx	recorded
+#device	shooter	DcMotorImplEx	recorded
+#device	spinner	CRServoImplEx	recorded
+3.673	run:lifecycle	init
+6.584	run:lookupFailed	tryGet DcMotor "climber"
+6.880	tel:climber	missing
+7.004	dev:shooter.setMode	RUN_USING_ENCODER
+7.018	dev:shooter.setZeroPowerBehavior	FLOAT
+7.023	tel:status	initialized
+7.244	log:state	IDLE
+14.580	pad1:left_stick_x	0
+14.581	pad1:left_stick_y	0
+14.581	pad1:right_stick_x	0
+14.581	pad1:right_stick_y	0
+14.581	pad1:left_trigger	0
+14.582	pad1:right_trigger	0
+14.583	pad1:dpad_up	false
+14.583	pad1:dpad_down	false
+14.583	pad1:dpad_left	false
+14.584	pad1:dpad_right	false
+14.584	pad1:a	false
+14.584	pad1:b	false
+14.584	pad1:x	false
+14.584	pad1:y	false
+14.584	pad1:left_bumper	false
+14.585	pad1:right_bumper	false
+14.585	pad1:left_stick_button	false
+14.585	pad1:right_stick_button	false
+14.585	pad1:back	false
+14.585	pad1:start	false
+14.586	pad1:guide	false
+14.586	pad1:touchpad	false
+14.587	pad2:left_stick_x	0
+14.587	pad2:left_stick_y	0
+14.588	pad2:right_stick_x	0
+14.588	pad2:right_stick_y	0
+14.588	pad2:left_trigger	0
+14.588	pad2:right_trigger	0
+14.588	pad2:dpad_up	false
+14.588	pad2:dpad_down	false
+14.588	pad2:dpad_left	false
+14.589	pad2:dpad_right	false
+14.589	pad2:a	false
+14.589	pad2:b	false
+14.589	pad2:x	false
+14.589	pad2:y	false
+14.589	pad2:left_bumper	false
+14.589	pad2:right_bumper	false
+14.590	pad2:left_stick_button	false
+14.590	pad2:right_stick_button	false
+14.590	pad2:back	false
+14.590	pad2:start	false
+14.590	pad2:guide	false
+14.590	pad2:touchpad	false
+308.584	run:lifecycle	start
+309.758	dev:shooter.setPower	0
+309.793	dev:shooter.getVelocity	0
+309.833	dev:intake.setPower	0
+310.186	dev:gate.setPosition	0.2
+310.215	dev:shooter.getCurrent.AMPS	1.25
+311.051	tel:velocity	0
+311.064	tel:ready	false
+311.128	line:1	spinning up
+311.139	log:velocityError	1800
+311.142	log:ready	false
+335.537	run:loopMs	11.782
+355.592	run:loopMs	20.541
+367.163	run:loopMs	12.146
+379.074	run:loopMs	11.596
+390.893	run:loopMs	11.684
+403.315	run:loopMs	12.26
+414.308	run:loopMs	11.347
+429.180	run:loopMs	11.95
+441.011	run:loopMs	14.515
+452.842	run:loopMs	12.026
+463.280	run:loopMs	10.497
+473.999	run:loopMs	9.866
+485.897	run:loopMs	12.751
+497.784	run:loopMs	11.888
+514.472	run:loopMs	16.093
+526.269	run:loopMs	12.219
+559.044	run:loopMs	33.044
+570.491	run:loopMs	11.682
+581.342	run:loopMs	10.832
+592.849	run:loopMs	11.491
+609.502	run:loopMs	11.812
+619.556	dev:shooter.setPower	1
+619.817	log:state	SPINUP
+619.825	run:loopMs	14.898
+632.170	run:loopMs	12.295
+643.976	run:loopMs	11.85
+656.070	run:loopMs	12.027
+666.274	run:loopMs	10.016
+678.273	run:loopMs	12.088
+694.679	run:loopMs	16.596
+709.904	run:loopMs	10.927
+729.250	dev:shooter.getVelocity	600
+729.277	dev:shooter.getCurrent.AMPS	1.85
+729.331	tel:velocity	600
+729.338	log:velocityError	1200
+729.340	run:loopMs	24.007
+740.730	run:loopMs	11.453
+752.193	run:loopMs	11.409
+764.137	run:loopMs	11.508
+776.594	run:loopMs	12.404
+788.739	run:loopMs	12.269
+800.019	run:loopMs	11.397
+815.632	run:loopMs	10.191
+826.654	run:loopMs	16.053
+838.796	run:loopMs	12.107
+850.532	run:loopMs	12.148
+862.248	run:loopMs	11.735
+872.958	run:loopMs	10.388
+884.786	dev:shooter.getVelocity	1200
+885.222	dev:shooter.getCurrent.AMPS	2.45
+885.726	tel:velocity	1200
+885.748	log:velocityError	600
+885.764	run:loopMs	11.695
+897.606	run:loopMs	13.152
+910.273	run:loopMs	12.127
+920.379	run:loopMs	10.671
+930.991	run:loopMs	10.357
+943.770	run:loopMs	12.713
+956.230	run:loopMs	12.647
+968.275	run:loopMs	12.016
+980.157	run:loopMs	11.994
+992.529	run:loopMs	12.18
+#count	0	run:lifecycle	2
+#count	0	run:lookupFailed	1
+#count	0	tel:climber	1
+#count	0	dev:shooter.setMode	1
+#count	0	dev:shooter.setZeroPowerBehavior	1
+#count	0	tel:status	1
+#count	0	log:state	55
+#count	0	pad1:left_stick_x	1
+#count	0	pad1:left_stick_y	1
+#count	0	pad1:right_stick_x	1
+#count	0	pad1:right_stick_y	1
+#count	0	pad1:left_trigger	1
+#count	0	pad1:right_trigger	1
+#count	0	pad1:dpad_up	1
+#count	0	pad1:dpad_down	1
+#count	0	pad1:dpad_left	1
+#count	0	pad1:dpad_right	1
+#count	0	pad1:a	1
+#count	0	pad1:b	1
+#count	0	pad1:x	1
+#count	0	pad1:y	1
+#count	0	pad1:left_bumper	1
+#count	0	pad1:right_bumper	1
+#count	0	pad1:left_stick_button	1
+#count	0	pad1:right_stick_button	1
+#count	0	pad1:back	1
+#count	0	pad1:start	1
+#count	0	pad1:guide	1
+#count	0	pad1:touchpad	1
+#count	0	pad2:left_stick_x	1
+#count	0	pad2:left_stick_y	1
+#count	0	pad2:right_stick_x	1
+#count	0	pad2:right_stick_y	1
+#count	0	pad2:left_trigger	1
+#count	0	pad2:right_trigger	1
+#count	0	pad2:dpad_up	1
+#count	0	pad2:dpad_down	1
+#count	0	pad2:dpad_left	1
+#count	0	pad2:dpad_right	1
+#count	0	pad2:a	1
+#count	0	pad2:b	1
+#count	0	pad2:x	1
+#count	0	pad2:y	1
+#count	0	pad2:left_bumper	1
+#count	0	pad2:right_bumper	1
+#count	0	pad2:left_stick_button	1
+#count	0	pad2:right_stick_button	1
+#count	0	pad2:back	1
+#count	0	pad2:start	1
+#count	0	pad2:guide	1
+#count	0	pad2:touchpad	1
+#count	0	dev:shooter.setPower	54
+#count	0	dev:shooter.getVelocity	54
+#count	0	dev:intake.setPower	54
+#count	0	dev:gate.setPosition	54
+#count	0	dev:shooter.getCurrent.AMPS	54
+#count	0	tel:velocity	54
+#count	0	tel:ready	54
+#count	0	line:1	54
+#count	0	log:velocityError	54
+#count	0	log:ready	54
+#count	0	run:loopMs	52
+1004.669	run:loopMs	12.069
+1015.498	run:loopMs	10.481
+1049.988	dev:shooter.getVelocity	1650
+1050.005	dev:shooter.getCurrent.AMPS	2.9
+1050.053	tel:velocity	1650
+1050.061	log:velocityError	150
+1050.063	run:loopMs	35.591
+1061.444	run:loopMs	11.431
+1072.906	run:loopMs	11.383
+1082.573	run:loopMs	9.687
+1094.515	run:loopMs	11.461
+1107.304	run:loopMs	12.989
+1117.633	run:loopMs	10.305
+1133.507	run:loopMs	15.161
+1145.460	run:loopMs	12.573
+1157.033	run:loopMs	11.737
+1168.742	run:loopMs	11.637
+1180.247	run:loopMs	11.488
+1191.917	run:loopMs	11.698
+1203.127	run:loopMs	11.206
+1215.634	dev:shooter.getVelocity	1790
+1215.712	dev:shooter.getCurrent.AMPS	3.04
+1215.863	tel:velocity	1790
+1215.872	tel:ready	true
+1215.898	line:1	press A to fire
+1215.902	log:state	READY
+1215.906	log:velocityError	10
+1215.908	log:ready	true
+1215.912	run:loopMs	12.617
+1228.186	run:loopMs	12.456
+1238.777	run:loopMs	9.979
+1249.477	run:loopMs	11.196
+1261.215	run:loopMs	11.877
+1271.642	run:loopMs	10.417
+1283.942	run:loopMs	12.098
+1295.865	run:loopMs	11.968
+1308.095	run:loopMs	12.44
+1320.260	run:loopMs	11.816
+1331.592	run:loopMs	11.46
+1343.481	run:loopMs	11.932
+1354.776	run:loopMs	11.404
+1375.016	dev:shooter.getVelocity	1800
+1375.060	dev:shooter.getCurrent.AMPS	3.05
+1375.110	tel:velocity	1800
+1375.128	log:velocityError	0
+1375.129	run:loopMs	20.568
+1386.523	run:loopMs	11.517
+1396.790	run:loopMs	10.26
+1407.921	run:loopMs	11.113
+1419.566	run:loopMs	11.501
+1430.629	run:loopMs	10.965
+1443.348	run:loopMs	12.698
+1457.244	run:loopMs	13.891
+1493.792	run:loopMs	36.731
+1505.215	run:loopMs	11.493
+1516.557	run:loopMs	11.433
+1527.978	dev:intake.setPower	1
+1528.035	run:loopMs	11.344
+1538.892	pad1:right_trigger	1
+1543.031	run:loopMs	12.616
+1556.033	run:loopMs	15.022
+1568.823	run:loopMs	12.478
+1580.386	run:loopMs	12.127
+1592.024	run:loopMs	11.607
+1603.735	run:loopMs	11.179
+1614.608	run:loopMs	11.388
+1627.074	run:loopMs	12.477
+1639.443	run:loopMs	12.33
+1652.429	run:loopMs	12.783
+1663.466	run:loopMs	11.277
+1675.192	run:loopMs	11.716
+1685.900	run:loopMs	10.635
+1697.308	run:loopMs	11.445
+1708.825	run:loopMs	11.527
+1720.236	run:loopMs	11.443
+1732.236	run:loopMs	11.857
+1745.126	run:loopMs	12.972
+1756.181	run:loopMs	11.123
+1767.971	run:loopMs	11.774
+1783.219	run:loopMs	15.202
+1794.809	run:loopMs	11.696
+1805.738	run:loopMs	10.511
+1817.147	run:loopMs	11.482
+1827.663	run:loopMs	10.712
+1838.281	run:loopMs	10.67
+1850.259	run:loopMs	11.807
+1862.359	run:loopMs	11.887
+1874.078	run:loopMs	12.083
+1885.909	run:loopMs	11.722
+1897.667	run:loopMs	11.879
+1909.262	run:loopMs	11.65
+1920.856	run:loopMs	11.134
+1932.103	dev:gate.setPosition	0.8
+1932.274	log:state	FIRE
+1932.281	run:loopMs	11.847
+1943.701	run:loopMs	11.399
+1946.470	pad1:a	true
+1954.520	run:loopMs	10.683
+1965.583	run:loopMs	11.183
+1977.222	run:loopMs	11.717
+1989.196	run:loopMs	11.93
+#count	1	dev:shooter.setPower	80
+#count	1	dev:shooter.getVelocity	80
+#count	1	dev:intake.setPower	80
+#count	1	dev:gate.setPosition	80
+#count	1	dev:shooter.getCurrent.AMPS	80
+#count	1	tel:velocity	80
+#count	1	tel:ready	80
+#count	1	line:1	80
+#count	1	log:state	80
+#count	1	log:velocityError	80
+#count	1	log:ready	80
+#count	1	run:loopMs	80
+#count	1	pad1:right_trigger	1
+#count	1	pad1:a	1
+2012.560	run:loopMs	23.579
+2023.958	run:loopMs	11.46
+2035.290	run:loopMs	11.277
+2047.531	run:loopMs	12.07
+2064.205	run:loopMs	14.301
+2076.296	run:loopMs	14.486
+2088.370	run:loopMs	12.001
+2099.212	run:loopMs	10.894
+2111.128	run:loopMs	11.875
+2121.831	run:loopMs	10.764
+2136.090	run:loopMs	13.939
+2147.342	run:loopMs	11.14
+2159.132	run:loopMs	12.174
+2170.214	run:loopMs	11.122
+2180.095	run:loopMs	9.866
+2193.620	dev:intake.setPower	0
+2193.649	dev:gate.setPosition	0.2
+2193.791	log:state	READY
+2193.796	run:loopMs	12.912
+2205.451	run:loopMs	12.456
+2211.460	pad1:right_trigger	0
+2211.464	pad1:a	false
+2217.130	run:loopMs	11.033
+2230.316	run:loopMs	12.282
+2242.056	run:loopMs	13.271
+2253.827	run:loopMs	11.659
+2264.961	run:loopMs	11.083
+2274.846	run:loopMs	10.147
+2287.028	run:loopMs	11.94
+2297.931	run:loopMs	11.124
+2308.040	run:loopMs	10.118
+2318.956	run:loopMs	10.822
+2330.638	run:loopMs	11.75
+2341.124	run:loopMs	10.445
+2351.636	run:loopMs	10.484
+2361.862	run:loopMs	10.24
+2371.866	run:loopMs	9.911
+2383.889	run:loopMs	12.133
+2395.635	run:loopMs	11.676
+2407.300	run:loopMs	11.53
+2418.962	run:loopMs	11.857
+2430.792	run:loopMs	11.184
+2442.332	run:loopMs	12.213
+2453.000	run:loopMs	9.743
+2464.083	run:loopMs	11.557
+2475.688	run:loopMs	12.106
+2485.498	run:loopMs	9.65
+2497.259	run:loopMs	11.591
+2508.710	run:loopMs	11.57
+2520.454	run:loopMs	11.868
+2531.477	run:loopMs	10.814
+2543.109	run:loopMs	11.767
+2566.095	run:loopMs	23.245
+2577.463	run:loopMs	11.443
+2589.011	run:loopMs	11.533
+2600.821	run:loopMs	11.598
+2610.836	run:loopMs	9.96
+2620.521	run:loopMs	9.762
+2632.160	run:loopMs	11.614
+2643.132	run:loopMs	10.918
+2655.001	run:loopMs	11.139
+2673.752	run:loopMs	19.414
+2686.233	run:loopMs	12.508
+2697.638	run:loopMs	11.645
+2711.106	run:loopMs	12.102
+2720.875	run:loopMs	11.031
+2732.589	run:loopMs	11.727
+2744.212	run:loopMs	11.557
+2754.361	run:loopMs	9.998
+2765.925	run:loopMs	10.49
+2778.256	run:loopMs	13.06
+2789.630	run:loopMs	12.146
+2792.620	run:lifecycle	stop
+#count	2	dev:shooter.setPower	66
+#count	2	dev:shooter.getVelocity	66
+#count	2	dev:intake.setPower	66
+#count	2	dev:gate.setPosition	66
+#count	2	dev:shooter.getCurrent.AMPS	66
+#count	2	tel:velocity	66
+#count	2	tel:ready	66
+#count	2	line:1	66
+#count	2	log:state	66
+#count	2	log:velocityError	66
+#count	2	log:ready	66
+#count	2	run:loopMs	67
+#count	2	pad1:right_trigger	1
+#count	2	pad1:a	1
+#count	2	run:lifecycle	1
+#summary	run:lifecycle	3	3	stop
+#summary	run:loopMs	199	199	12.146
+#summary	run:lookupFailed	1	1	tryGet DcMotor "climber"
+#summary	dev:shooter.setPower	200	2	1
+#summary	dev:shooter.setMode	1	1	RUN_USING_ENCODER
+#summary	dev:shooter.setZeroPowerBehavior	1	1	FLOAT
+#summary	dev:shooter.getVelocity	200	6	1800
+#summary	dev:shooter.getCurrent.AMPS	200	6	3.05
+#summary	dev:gate.setPosition	200	3	0.2
+#summary	dev:intake.setPower	200	3	0
+#summary	pad1:left_stick_x	1	1	0
+#summary	pad1:left_stick_y	1	1	0
+#summary	pad1:right_stick_x	1	1	0
+#summary	pad1:right_stick_y	1	1	0
+#summary	pad1:left_trigger	1	1	0
+#summary	pad1:right_trigger	3	3	0
+#summary	pad1:dpad_up	1	1	false
+#summary	pad1:dpad_down	1	1	false
+#summary	pad1:dpad_left	1	1	false
+#summary	pad1:dpad_right	1	1	false
+#summary	pad1:a	3	3	false
+#summary	pad1:b	1	1	false
+#summary	pad1:x	1	1	false
+#summary	pad1:y	1	1	false
+#summary	pad1:left_bumper	1	1	false
+#summary	pad1:right_bumper	1	1	false
+#summary	pad1:left_stick_button	1	1	false
+#summary	pad1:right_stick_button	1	1	false
+#summary	pad1:back	1	1	false
+#summary	pad1:start	1	1	false
+#summary	pad1:guide	1	1	false
+#summary	pad1:touchpad	1	1	false
+#summary	pad2:left_stick_x	1	1	0
+#summary	pad2:left_stick_y	1	1	0
+#summary	pad2:right_stick_x	1	1	0
+#summary	pad2:right_stick_y	1	1	0
+#summary	pad2:left_trigger	1	1	0
+#summary	pad2:right_trigger	1	1	0
+#summary	pad2:dpad_up	1	1	false
+#summary	pad2:dpad_down	1	1	false
+#summary	pad2:dpad_left	1	1	false
+#summary	pad2:dpad_right	1	1	false
+#summary	pad2:a	1	1	false
+#summary	pad2:b	1	1	false
+#summary	pad2:x	1	1	false
+#summary	pad2:y	1	1	false
+#summary	pad2:left_bumper	1	1	false
+#summary	pad2:right_bumper	1	1	false
+#summary	pad2:left_stick_button	1	1	false
+#summary	pad2:right_stick_button	1	1	false
+#summary	pad2:back	1	1	false
+#summary	pad2:start	1	1	false
+#summary	pad2:guide	1	1	false
+#summary	pad2:touchpad	1	1	false
+#summary	tel:climber	1	1	missing
+#summary	tel:status	1	1	initialized
+#summary	log:state	201	5	READY
+#summary	tel:velocity	200	6	1800
+#summary	tel:ready	200	2	true
+#summary	line:1	200	2	press A to fire
+#summary	log:velocityError	200	6	0
+#summary	log:ready	200	2	true
+#loop	OpMode.time	199	12.398	9.650	36.731
+#lookupFailed	1	tryGet DcMotor "climber"
+#dropped	0
+#faults	0
+#end	2798.457	298	13223
