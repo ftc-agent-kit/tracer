@@ -19,10 +19,12 @@ CONSTANTS
     Cap,      \* Recorder batch capacity (Session.BATCH_CAPACITY on the hub)
     TeamRecs, \* records the team's code makes per run (at most 3)
     Pads,     \* records the writer's gamepad sampler makes per run
-    FailAt    \* steps that may throw: a subset of FailPoints
+    FailAt,   \* steps that may throw: a subset of FailPoints
+    Deletes   \* TRUE: a Trace file may be deleted at any time, by hand or as an old Trace
 
 FailPoints == {"Run.begin", "TraceFiles.next", "open", "drain", "finish"}
 ASSUME N \in 1..3 /\ Cap \in 1..4 /\ TeamRecs \in 0..3 /\ Pads \in 0..2 /\ FailAt \subseteq FailPoints
+       /\ Deletes \in BOOLEAN
 
 Runs == 1..N
 TeamIds == <<"team1", "team2", "team3">>
@@ -55,6 +57,8 @@ VARIABLES
     wFailed,       \* writer r took the failure path
     chosen,        \* run number TraceFiles.next picked for writer r (0 = none yet)
     files,         \* run numbers of Trace files on disk
+    highClaimed,   \* TraceFiles.HIGHEST_CLAIMED for the folder (0 = none yet); static, so it
+                   \* outlives Restart Robot
     stopLines,     \* "stop run=..." logcat lines for OpMode r
     \* bounds on the team's and the gamepad sampler's records
     teamLeft,
@@ -64,16 +68,17 @@ VARIABLES
 vars == <<sdkRun, sdkPhase, sessionRun, untraced, current, stopPc, stopIssued,
           accepting, active, dropped, lockHeld, accepted,
           wpc, stopRequested, stopping, inflight, processed, wDropped, wFailed,
-          chosen, files, stopLines, teamLeft, padLeft, step>>
+          chosen, files, highClaimed, stopLines, teamLeft, padLeft, step>>
 
 View == <<sdkRun, sdkPhase, sessionRun, untraced, current, stopPc, stopIssued,
           accepting, active, dropped, lockHeld, accepted,
           wpc, stopRequested, stopping, inflight, processed, wDropped, wFailed,
-          chosen, files, stopLines, teamLeft, padLeft>>
+          chosen, files, highClaimed, stopLines, teamLeft, padLeft>>
 
 sdkVars == <<sdkRun, sdkPhase, sessionRun, untraced, current, stopPc, stopIssued>>
 recVars == <<accepting, active, dropped, lockHeld, accepted>>
-wVars   == <<wpc, stopRequested, stopping, inflight, processed, wDropped, wFailed, chosen, files>>
+wVars   == <<wpc, stopRequested, stopping, inflight, processed, wDropped, wFailed, chosen, files,
+            highClaimed>>
 
 Init ==
     /\ sdkRun = 0
@@ -97,6 +102,7 @@ Init ==
     /\ wFailed = [r \in Runs |-> FALSE]
     /\ chosen = [r \in Runs |-> 0]
     /\ files = {}
+    /\ highClaimed = 0
     /\ stopLines = [r \in Runs |-> 0]
     /\ teamLeft = [r \in Runs |-> TeamRecs]
     /\ padLeft = [r \in Runs |-> Pads]
@@ -118,8 +124,10 @@ StopInProgress == \E r \in Runs : stopPc[r] \in {"rec", "acc", "req"}
 -----------------------------------------------------------------------------
 (* SDK event-loop thread. Session methods are synchronized, so one runs at a time. *)
 
-(* Session.onOpModePreInit, first lines: untraced = null. When the SDK was still  *)
-(* on an OpMode it never stopped (event loop recreated), that OpMode is over now. *)
+(* Session.onOpModePreInit -> close() -> endUntraced(): an untraced OpMode the   *)
+(* SDK never stopped gets its failed stop line now, once, and untraced = null.   *)
+(* This also stands for TracerHook.attach -> close() on Restart Robot. When the  *)
+(* SDK was still on an OpMode it never stopped, that OpMode is over now.         *)
 SdkPreInit ==
     /\ sdkPhase \in {"out", "inited", "started", "stopped"}
     /\ sdkRun < N
@@ -129,9 +137,12 @@ SdkPreInit ==
     /\ sdkRun' = sdkRun + 1
     /\ sdkPhase' = "preinit"
     /\ untraced' = 0
+    /\ stopLines' = IF untraced # 0 THEN [stopLines EXCEPT ![untraced] = @ + 1] ELSE stopLines
     /\ step' = "SDK inits OpMode " \o ToString(sdkRun + 1)
                               \o " (Session.onOpModePreInit)"
-    /\ UNCHANGED <<sessionRun, current, stopPc, recVars, wVars, stopLines, teamLeft, padLeft>>
+               \o (IF untraced # 0 THEN "; close() logs the failed stop line of untraced OpMode "
+                                       \o ToString(untraced) ELSE "")
+    /\ UNCHANGED <<sessionRun, current, stopPc, recVars, wVars, teamLeft, padLeft>>
 
 (* Session.close(): if (run != null && Run.current == run) run.stop(). *)
 SessionClose ==
@@ -165,7 +176,7 @@ RunBegin ==
                      \o " is untraced"
           /\ UNCHANGED <<current, recVars, wpc>>
     /\ UNCHANGED <<sdkRun, stopPc, stopIssued, stopRequested, stopping, inflight,
-                   processed, wDropped, wFailed, chosen, files, stopLines, teamLeft, padLeft>>
+                   processed, wDropped, wFailed, chosen, files, highClaimed, stopLines, teamLeft, padLeft>>
 
 (* Session.onOpModePreStart -> Run.start: records start. *)
 SdkPreStart ==
@@ -227,7 +238,7 @@ StopRequest(r) ==
     /\ step' = "Run.stop(" \o ToString(r) \o ") calls writer.requestStop()"
     /\ UNCHANGED <<sdkRun, sessionRun, untraced, current, stopIssued, recVars,
                    wpc, stopping, inflight, processed, wDropped, wFailed, chosen, files,
-                   stopLines, teamLeft, padLeft>>
+                   highClaimed, stopLines, teamLeft, padLeft>>
 
 -----------------------------------------------------------------------------
 (* The team's code: a device command, telemetry or Tracer.log, any time after *)
@@ -255,26 +266,34 @@ Fail(r, where) ==
     /\ lockHeld' = [lockHeld EXCEPT ![r] = FALSE]
     /\ step' = "writer " \o ToString(r) \o " fails in " \o where \o " (writer failed warning)"
     /\ UNCHANGED <<active, dropped, accepted, stopRequested, stopping, inflight, processed,
-                   wDropped, chosen, files>>
+                   wDropped, chosen, files, highClaimed>>
 
-(* open() -> TraceFiles.next: lists the folder and picks one more than the highest run. *)
-WList(r) ==
+(* One more than the highest of the runs on disk and the runs claimed before. *)
+NextRun == Max(files \cup {highClaimed}) + 1
+
+(* open() -> TraceFiles.next, one synchronized (CLAIMS) block shared by every  *)
+(* writer: lists the folder, claims NextRun and creates its empty file with   *)
+(* createNewFile. NextRun is above every file on disk, so the create succeeds. *)
+WClaim(r) ==
     /\ wpc[r] = "list"
-    /\ \/ /\ chosen' = [chosen EXCEPT ![r] = IF files = {} THEN 1 ELSE Max(files) + 1]
-          /\ wpc' = [wpc EXCEPT ![r] = "create"]
-          /\ step' = "writer " \o ToString(r) \o " (TraceFiles.next) lists the folder and picks run "
-                     \o ToString(IF files = {} THEN 1 ELSE Max(files) + 1)
-          /\ UNCHANGED <<recVars, stopRequested, stopping, inflight, processed, wDropped, wFailed, files>>
+    /\ \/ /\ chosen' = [chosen EXCEPT ![r] = NextRun]
+          /\ files' = files \cup {NextRun}
+          /\ highClaimed' = NextRun
+          /\ wpc' = [wpc EXCEPT ![r] = "open"]
+          /\ step' = "writer " \o ToString(r) \o " (TraceFiles.next) claims run "
+                     \o ToString(NextRun) \o " and creates its file"
+          /\ UNCHANGED <<recVars, stopRequested, stopping, inflight, processed, wDropped, wFailed>>
        \/ Fail(r, "TraceFiles.next")
     /\ UNCHANGED <<sdkVars, stopLines, teamLeft, padLeft>>
 
-(* open(): new FileOutputStream(o.file), header, "init run=" line. *)
-WCreate(r) ==
-    /\ wpc[r] = "create"
-    /\ \/ /\ files' = files \cup {chosen[r]}
-          /\ wpc' = [wpc EXCEPT ![r] = "tick"]
-          /\ step' = "writer " \o ToString(r) \o " creates the Trace file of run " \o ToString(chosen[r])
-          /\ UNCHANGED <<recVars, stopRequested, stopping, inflight, processed, wDropped, wFailed, chosen>>
+(* open(): new FileOutputStream(o.file) on the claimed file, header, "init run=" line. *)
+WOpen(r) ==
+    /\ wpc[r] = "open"
+    /\ \/ /\ wpc' = [wpc EXCEPT ![r] = "tick"]
+          /\ step' = "writer " \o ToString(r) \o " opens the Trace file of run " \o ToString(chosen[r])
+                     \o " and logs init run=" \o ToString(chosen[r])
+          /\ UNCHANGED <<recVars, stopRequested, stopping, inflight, processed, wDropped, wFailed, chosen,
+                         files, highClaimed>>
        \/ Fail(r, "open")
     /\ UNCHANGED <<sdkVars, stopLines, teamLeft, padLeft>>
 
@@ -286,7 +305,7 @@ WReadStop(r) ==
     /\ step' = "writer " \o ToString(r) \o " reads stopRequested = "
                \o (IF stopRequested[r] THEN "true" ELSE "false")
     /\ UNCHANGED <<sdkVars, recVars, stopRequested, inflight, processed, wDropped, wFailed,
-                   chosen, files, stopLines, teamLeft, padLeft>>
+                   chosen, files, highClaimed, stopLines, teamLeft, padLeft>>
 
 (* gamepads.sample() records changed fields, then drain on stop or every fifth *)
 (* tick, else Thread.sleep(TICK_MS).                                           *)
@@ -303,7 +322,7 @@ WSample(r) ==
                      \o (IF padLeft'[r] # padLeft[r] THEN " (records pad)" ELSE "")
                      \o (IF next = "swap" THEN " and drains" ELSE " and sleeps")
     /\ UNCHANGED <<sdkVars, accepting, lockHeld, stopRequested, stopping, inflight, processed,
-                   wDropped, wFailed, chosen, files, stopLines, teamLeft>>
+                   wDropped, wFailed, chosen, files, highClaimed, stopLines, teamLeft>>
 
 (* drain(): recorder.swap(spare), one synchronized (lock) block. *)
 WSwap(r) ==
@@ -315,7 +334,7 @@ WSwap(r) ==
     /\ wpc' = [wpc EXCEPT ![r] = "process"]
     /\ step' = "writer " \o ToString(r) \o " swaps the batch (Recorder.swap)"
     /\ UNCHANGED <<sdkVars, accepting, dropped, lockHeld, accepted, stopRequested, stopping,
-                   processed, wFailed, chosen, files, stopLines, teamLeft, padLeft>>
+                   processed, wFailed, chosen, files, highClaimed, stopLines, teamLeft, padLeft>>
 
 (* drain(): process() each row, out.flush(). Disk work, outside the lock. *)
 WProcess(r) ==
@@ -324,7 +343,7 @@ WProcess(r) ==
           /\ inflight' = [inflight EXCEPT ![r] = <<>>]
           /\ wpc' = [wpc EXCEPT ![r] = IF stopping[r] THEN "finish" ELSE "tick"]
           /\ step' = "writer " \o ToString(r) \o " writes the batch to the file"
-          /\ UNCHANGED <<recVars, stopRequested, stopping, wDropped, wFailed, chosen, files>>
+          /\ UNCHANGED <<recVars, stopRequested, stopping, wDropped, wFailed, chosen, files, highClaimed>>
        \/ Fail(r, "drain")
     /\ UNCHANGED <<sdkVars, stopLines, teamLeft, padLeft>>
 
@@ -335,7 +354,7 @@ WFinish(r) ==
           /\ wpc' = [wpc EXCEPT ![r] = "done"]
           /\ step' = "writer " \o ToString(r) \o " writes #end, closes the file, logs stop run="
           /\ UNCHANGED <<recVars, stopRequested, stopping, inflight, processed, wDropped, wFailed,
-                         chosen, files>>
+                         chosen, files, highClaimed>>
        \/ /\ Fail(r, "finish")
           /\ UNCHANGED stopLines
     /\ UNCHANGED <<sdkVars, teamLeft, padLeft>>
@@ -348,9 +367,19 @@ WFailedStopLine(r) ==
     /\ wpc' = [wpc EXCEPT ![r] = "done"]
     /\ step' = "writer " \o ToString(r) \o " logs stop run= failed=true"
     /\ UNCHANGED <<sdkVars, recVars, stopRequested, stopping, inflight, processed, wDropped,
-                   wFailed, chosen, files, teamLeft, padLeft>>
+                   wFailed, chosen, files, highClaimed, teamLeft, padLeft>>
 
-Writer(r) == WList(r) \/ WCreate(r) \/ WReadStop(r) \/ WSample(r) \/ WSwap(r)
+(* Someone deletes a Trace file: a teammate over adb, or TraceFiles.next as an *)
+(* old Trace. The claimed numbers stay claimed.                              *)
+DeleteTrace ==
+    /\ Deletes
+    /\ \E f \in files :
+          /\ files' = files \ {f}
+          /\ step' = "the Trace file of run " \o ToString(f) \o " is deleted"
+    /\ UNCHANGED <<sdkVars, recVars, wpc, stopRequested, stopping, inflight, processed, wDropped,
+                   wFailed, chosen, highClaimed, stopLines, teamLeft, padLeft>>
+
+Writer(r) == WClaim(r) \/ WOpen(r) \/ WReadStop(r) \/ WSample(r) \/ WSwap(r)
              \/ WProcess(r) \/ WFinish(r) \/ WFailedStopLine(r)
 StopSteps(r) == StopRecord(r) \/ StopAccepting(r) \/ StopRequest(r)
 
@@ -363,6 +392,7 @@ Done ==
 Next ==
     \/ SdkPreInit \/ SessionClose \/ RunBegin \/ SdkPreStart \/ SdkPostStop
     \/ \E r \in Runs : StopSteps(r) \/ TeamRecord(r) \/ Writer(r)
+    \/ DeleteTrace
     \/ Done
 
 Fairness ==
@@ -394,9 +424,9 @@ OwnRunNumber ==
         (r1 # r2 /\ chosen[r1] # 0 /\ chosen[r2] # 0) => chosen[r1] # chosen[r2]
 
 (* The team's code never waits for the disk: no writer holds the Recorder lock *)
-(* while it lists, creates, writes or closes the file.                         *)
+(* while it claims, opens, writes or closes the file.                          *)
 LoopNeverWaitsOnDisk ==
-    \A r \in Runs : wpc[r] \in {"list", "create", "process", "finish"} => ~lockHeld[r]
+    \A r \in Runs : wpc[r] \in {"list", "open", "process", "finish"} => ~lockHeld[r]
 
 (* Every OpMode that stopped gets its "stop run=" line. *)
 EveryStoppedRunGetsStopLine == \A r \in Runs : stopIssued[r] ~> stopLines[r] > 0

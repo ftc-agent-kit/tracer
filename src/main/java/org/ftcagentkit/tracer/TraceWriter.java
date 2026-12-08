@@ -128,6 +128,8 @@ final class TraceWriter implements Runnable {
                 // Nothing is left to report to.
             }
         } finally {
+            TraceFiles.Opened o = opened;
+            if (o != null) TraceFiles.release(o);
             done.countDown();
         }
     }
@@ -151,8 +153,8 @@ final class TraceWriter implements Runnable {
 
     private void open() throws IOException {
         TraceFiles.Opened o = files.next(header.opModeName, header.wallMillis);
-        out = new LineOut(new FileOutputStream(o.file));
         opened = o;
+        out = new LineOut(new FileOutputStream(o.file));
         out.text("#tracer").tab().integer(FORMAT_VERSION).endLine();
         out.text("#run").tab().integer(o.run).endLine();
         out.text("#opmode").tab().text(header.opModeName).endLine();

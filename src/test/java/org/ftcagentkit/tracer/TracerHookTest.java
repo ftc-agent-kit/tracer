@@ -36,9 +36,11 @@ public class TracerHookTest {
 
     static final class Manager implements OpModeManagerNotifier {
         final List<String> calls = new ArrayList<>();
+        Notifications listener;
 
         @Override public OpMode registerListener(Notifications listener) {
             calls.add("register");
+            this.listener = listener;
             return null;
         }
 

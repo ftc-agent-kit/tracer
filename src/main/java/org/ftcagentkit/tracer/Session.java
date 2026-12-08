@@ -43,7 +43,6 @@ final class Session implements OpModeManagerNotifier.Notifications {
     }
 
     @Override public synchronized void onOpModePreInit(OpMode opMode) {
-        untraced = null;
         String name = null;
         try {
             close();
@@ -70,18 +69,30 @@ final class Session implements OpModeManagerNotifier.Notifications {
     @Override public synchronized void onOpModePostStop(OpMode opMode) {
         try {
             if (run != null && run.opMode == opMode) run.stop();
-            if (untraced == opMode) {
-                untraced = null;
-                log.info(TraceWriter.failedStopLine(null, untracedName));
-            }
+            if (untraced == opMode) endUntraced();
         } catch (Throwable t) {
             warn("stop not recorded", t);
         }
     }
 
-    /** Stops a run left open, for example when the event loop is recreated mid-run. */
+    /**
+     * Ends a run left open, traced or not, for example when the event loop is recreated mid-run or
+     * the next init comes without a stop.
+     */
     synchronized void close() {
+        endUntraced();
         if (run != null && Run.current == run) run.stop();
+    }
+
+    /** Logs the failed stop line of the untraced OpMode, once. */
+    private void endUntraced() {
+        if (untraced == null) return;
+        untraced = null;
+        try {
+            log.info(TraceWriter.failedStopLine(null, untracedName));
+        } catch (Throwable ignored) {
+            // Logging is the last resort; nothing is left to report to.
+        }
     }
 
     private void warn(String message, Throwable t) {

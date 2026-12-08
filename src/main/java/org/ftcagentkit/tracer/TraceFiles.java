@@ -1,17 +1,22 @@
 package org.ftcagentkit.tracer;
 
 import java.io.File;
+import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The on-hub folder of Trace files: picks the next run number, names the file and deletes the
+ * The on-hub folder of Trace files: claims the next run number, creates its file and deletes the
  * oldest Traces so a new run always has room under the total limit.
  */
 final class TraceFiles {
@@ -40,22 +45,50 @@ final class TraceFiles {
         }
     }
 
-    /** Deletes old Traces, then names a new one. The file itself is created by the caller. */
-    Opened next(String opModeName, long wallMillis) {
-        if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
-            throw new IllegalStateException("cannot create " + dir);
+    /**
+     * Guards the claims below. Static, because the writer of a run from before Restart Robot can
+     * still be claiming through the TraceFiles of the old Session. Only writer threads take it.
+     */
+    private static final Object CLAIMS = new Object();
+    /** The highest run number claimed in each folder by this app process, so no number comes back. */
+    private static final Map<String, Integer> HIGHEST_CLAIMED = new HashMap<>();
+    /** Trace files whose writer has not finished. Deleting old Traces skips them. */
+    private static final Set<File> LIVE = new HashSet<>();
+
+    /**
+     * Deletes old Traces, then claims the next run number and creates its empty file, as one step
+     * for every writer in the app. Call {@link #release} when the writer is done with the file.
+     */
+    Opened next(String opModeName, long wallMillis) throws IOException {
+        synchronized (CLAIMS) {
+            if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+                throw new IllegalStateException("cannot create " + dir);
+            }
+            List<Existing> traces = existing();
+            int newestOnDisk = traces.isEmpty() ? 0 : traces.get(traces.size() - 1).run;
+            Integer claimed = HIGHEST_CLAIMED.get(dir.getAbsolutePath());
+            int run = Math.max(newestOnDisk, claimed == null ? 0 : claimed) + 1;
+            long total = 0;
+            for (Existing t : traces) total += t.bytes;
+            for (Existing t : traces) {
+                if (total <= totalLimit - runLimit) break;
+                if (!LIVE.contains(t.file) && t.file.delete()) total -= t.bytes;
+            }
+            String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date(wallMillis));
+            File file;
+            while (!(file = new File(dir, String.format(Locale.US, "%05d-%s-%s.txt", run, safeName(opModeName), stamp))).createNewFile()) {
+                run++;
+            }
+            HIGHEST_CLAIMED.put(dir.getAbsolutePath(), run);
+            LIVE.add(file);
+            return new Opened(run, file);
         }
-        List<Existing> traces = existing();
-        int run = traces.isEmpty() ? 1 : traces.get(traces.size() - 1).run + 1;
-        long total = 0;
-        for (Existing t : traces) total += t.bytes;
-        for (Existing t : traces) {
-            if (total <= totalLimit - runLimit) break;
-            if (t.file.delete()) total -= t.bytes;
+    }
+
+    static void release(Opened o) {
+        synchronized (CLAIMS) {
+            LIVE.remove(o.file);
         }
-        String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new Date(wallMillis));
-        String name = String.format(Locale.US, "%05d-%s-%s.txt", run, safeName(opModeName), stamp);
-        return new Opened(run, new File(dir, name));
     }
 
     static String safeName(String opModeName) {

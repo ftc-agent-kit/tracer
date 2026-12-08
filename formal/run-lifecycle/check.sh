@@ -20,12 +20,13 @@ WRITER='{"TraceFiles.next", "open", "drain", "finish"}'
 
 # name | constants | properties | expected ("pass" or a known finding id)
 CHECKS="
-loss-one-run|N = 1 Cap = 1 TeamRecs = 2 Pads = 1 FailAt = {}|INVARIANT NoSilentLoss INVARIANT LoopNeverWaitsOnDisk|pass
-loss-two-runs|N = 2 Cap = 1 TeamRecs = 1 Pads = 0 FailAt = {}|INVARIANT NoSilentLoss INVARIANT LoopNeverWaitsOnDisk|pass
-stop-lines|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = $ALL|INVARIANT OneStopLine INVARIANT StopLineOnlyAfterStop|pass
-stop-line-comes-traced|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = $WRITER|PROPERTY EveryStoppedRunGetsStopLine|pass
-stop-line-comes-untraced|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = $ALL|PROPERTY EveryStoppedRunGetsStopLine|F2
-own-run-number|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = {}|INVARIANT OwnRunNumber|F1
+loss-one-run|N = 1 Cap = 1 TeamRecs = 2 Pads = 1 FailAt = {} Deletes = FALSE|INVARIANT NoSilentLoss INVARIANT LoopNeverWaitsOnDisk|pass
+loss-two-runs|N = 2 Cap = 1 TeamRecs = 1 Pads = 0 FailAt = {} Deletes = FALSE|INVARIANT NoSilentLoss INVARIANT LoopNeverWaitsOnDisk|pass
+stop-lines|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = $ALL Deletes = FALSE|INVARIANT OneStopLine INVARIANT StopLineOnlyAfterStop|pass
+stop-line-comes-traced|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = $WRITER Deletes = FALSE|PROPERTY EveryStoppedRunGetsStopLine|pass
+stop-line-comes-untraced|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = $ALL Deletes = FALSE|PROPERTY EveryStoppedRunGetsStopLine|pass
+own-run-number|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = {} Deletes = FALSE|INVARIANT OwnRunNumber|pass
+own-run-number-deletes|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = {} Deletes = TRUE|INVARIANT OwnRunNumber|pass
 "
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/run-lifecycle.XXXXXX")"
@@ -130,9 +131,37 @@ mutate() {
                     s/UNCHANGED <<sdkVars, accepting, dropped, lockHeld, accepted, stopRequested, stopping,/UNCHANGED <<sdkVars, accepting, dropped, accepted, stopRequested, stopping,/' "$2" ;;
     no-request-stop)  # Run.stop: writer.requestStop() removed
       perl -0pi -e 's/stopRequested\x27 = \[stopRequested EXCEPT !\[r\] = TRUE\]/stopRequested\x27 = stopRequested/' "$2" ;;
-    next-and-create-atomic)  # a FIX, not a break: TraceFiles.next and file creation under one folder-wide lock
-      perl -0pi -e 's/(\/\\ chosen\x27 = \[chosen EXCEPT !\[r\] = IF files = \{\} THEN 1 ELSE Max\(files\) \+ 1\])/$1\n          \/\\ files\x27 = files \\cup {IF files = {} THEN 1 ELSE Max(files) + 1}/;
-                    s/(UNCHANGED <<recVars, stopRequested, stopping, inflight, processed, wDropped, wFailed), files>>/$1>>/' "$2" ;;
+    old-next)  # TraceFiles.next as before the F1 fix: names the file from the listing only, open() creates it later
+      perl -0pi -e 's/NextRun == Max\(files \\cup \{highClaimed\}\) \+ 1/NextRun == Max(files \\cup {0}) + 1/;
+                    s/\/\\ files\x27 = files \\cup \{NextRun\}/\/\\ files\x27 = files/;
+                    s/wFailed, chosen,\n                         files, highClaimed>>/wFailed, chosen,\n                         highClaimed>>\n          \/\\ files\x27 = files \\cup {chosen[r]}/;
+                    s/claims run "\n( +)\\o ToString\(NextRun\) \\o " and creates its file"/lists the folder and picks run "\n$1\\o ToString(NextRun)/;
+                    s/opens the Trace file of run/creates the Trace file of run/' "$2" ;;
+    no-claims-lock)  # TraceFiles.next without synchronized (CLAIMS): lists and picks, then createNewFile later.
+      # The model has run numbers, not names, so the create always succeeds, as for two OpModes of different names.
+      SPLIT='WClaim(r) ==
+    \/ /\ wpc[r] = "list"
+       /\ chosen\x27 = [chosen EXCEPT ![r] = NextRun]
+       /\ wpc\x27 = [wpc EXCEPT ![r] = "create"]
+       /\ step\x27 = "writer " \o ToString(r) \o " (TraceFiles.next) lists the folder and picks run " \o ToString(NextRun)
+       /\ UNCHANGED <<sdkVars, recVars, stopRequested, stopping, inflight, processed, wDropped, wFailed,
+                      files, highClaimed, stopLines, teamLeft, padLeft>>
+    \/ /\ wpc[r] = "create"
+       /\ files\x27 = files \cup {chosen[r]}
+       /\ highClaimed\x27 = chosen[r]
+       /\ wpc\x27 = [wpc EXCEPT ![r] = "open"]
+       /\ step\x27 = "writer " \o ToString(r) \o " (TraceFiles.next) creates the file of run " \o ToString(chosen[r])
+       /\ UNCHANGED <<sdkVars, recVars, stopRequested, stopping, inflight, processed, wDropped, wFailed,
+                      chosen, stopLines, teamLeft, padLeft>>
+    \/ /\ wpc[r] = "list"
+       /\ Fail(r, "TraceFiles.next")
+       /\ UNCHANGED <<sdkVars, stopLines, teamLeft, padLeft>>
+' perl -0pi -e '$s = $ENV{SPLIT}; $s =~ s/\\x27/\x27/g; s/WClaim\(r\) ==\n.*?\n\n/$s\n/s' "$2" ;;
+    no-high-water)  # TraceFiles.next forgets HIGHEST_CLAIMED and trusts only the files on disk
+      perl -0pi -e 's/NextRun == Max\(files \\cup \{highClaimed\}\) \+ 1/NextRun == Max(files \\cup {0}) + 1/' "$2" ;;
+    untraced-dropped-at-init)  # Session.onOpModePreInit and close() clear untraced without its stop line, as before the F2 fix
+      perl -0pi -e 's/stopLines\x27 = IF untraced # 0 THEN \[stopLines EXCEPT !\[untraced\] = \@ \+ 1\] ELSE stopLines/stopLines\x27 = stopLines/;
+                    s/; close\(\) logs the failed stop line of untraced OpMode /; untraced = null drops untraced OpMode /' "$2" ;;
   esac
 }
 
@@ -144,7 +173,10 @@ stop-line-before-close|stop-lines|FAIL
 no-await-stop|stop-lines|FAIL
 lock-over-disk|loss-one-run|FAIL
 no-request-stop|stop-line-comes-traced|FAIL
-next-and-create-atomic|own-run-number|PASS
+old-next|own-run-number|FAIL
+no-claims-lock|own-run-number|FAIL
+no-high-water|own-run-number-deletes|FAIL
+untraced-dropped-at-init|stop-line-comes-untraced|FAIL
 "
 
 check_line() { echo "$CHECKS" | grep "^$1|"; }

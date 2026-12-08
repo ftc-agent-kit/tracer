@@ -5,7 +5,7 @@ description: Model-checks how the Tracer hands one OpMode run between the SDK ev
 
 # Run lifecycle verification
 
-The Tracer runs inside a robot's control loop during a match. A bug in how its three threads share a run can stall the robot or lose the Trace a student needs to debug it. Tests rarely hit these bugs, because each one needs a narrow interleaving of threads. This skill checks every interleaving of a small model of that code with TLC, the TLA+ model checker. For example, moving `writer.requestStop()` above `recorder.stopAccepting()` in `Run.stop` loses the team's last record from a Trace that still ends with `#end`. All 29 Gradle tests pass on that change, and this check fails on it.
+The Tracer runs inside a robot's control loop during a match. A bug in how its three threads share a run can stall the robot or lose the Trace a student needs to debug it. Tests rarely hit these bugs, because each one needs a narrow interleaving of threads. This skill checks every interleaving of a small model of that code with TLC, the TLA+ model checker. For example, moving `writer.requestStop()` above `recorder.stopAccepting()` in `Run.stop` loses the team's last record from a Trace that still ends with `#end`. All 35 Gradle tests pass on that change, and this check fails on it.
 
 ## The properties
 
@@ -13,7 +13,7 @@ Each property has a TLA+ name in `formal/run-lifecycle/RunLifecycle.tla`.
 
 | Property | Plain rule | Harm if it breaks |
 |---|---|---|
-| `LoopNeverWaitsOnDisk` | No writer holds a Recorder's lock while it lists, creates, writes or closes the Trace file. | A slow or failing SD card stalls the team's loop mid-match. |
+| `LoopNeverWaitsOnDisk` | No writer holds a Recorder's lock while it claims, opens, writes or closes the Trace file. | A slow or failing SD card stalls the team's loop mid-match. |
 | `NoSilentLoss` | When a Trace ends with `#end`, every record that went into a batch reached the writer, and `#dropped` counts every record a full batch refused. | The Trace looks complete but is missing commands, often the last ones before stop. |
 | `OneStopLine` | Each OpMode run gets at most one `stop run=` logcat line. | An agent that waits for the stop line reads the wrong run's result. |
 | `StopLineOnlyAfterStop` | A `stop run=` line appears only after the OpMode is over. | An agent pulls a Trace that is still being written. |
@@ -25,17 +25,16 @@ Each property has a TLA+ name in `formal/run-lifecycle/RunLifecycle.tla`.
 From the repo root:
 
 ```sh
-formal/run-lifecycle/check.sh             # every check and the drift gate, about 30 s
-formal/run-lifecycle/check.sh --mutants   # also proves each check still fails on its broken variant, about 35 s
-formal/run-lifecycle/replay.sh            # replays the open findings against the real Java classes
+formal/run-lifecycle/check.sh             # every check and the drift gate, about 35 s
+formal/run-lifecycle/check.sh --mutants   # also proves each check still fails on its broken variant, about 50 s
 ```
 
-`check.sh` needs Java 11 or newer and the network once. It downloads `tla2tools.jar` v1.7.4 into `formal/run-lifecycle/`, checks its SHA-256, and git ignores it. `replay.sh` needs `build/aar-classes/`, which `./gradlew --offline --no-daemon extractFtcSdk` makes.
+`check.sh` needs Java 11 or newer and the network once. It downloads `tla2tools.jar` v1.7.4 into `formal/run-lifecycle/`, checks its SHA-256, and git ignores it.
 
 Each line of output is one of these:
 
 - `PASS` means the check found no violation within its bounds.
-- `KNOWN` means an open finding from the list below still reproduces. The check prints the path.
+- `KNOWN` means an open finding still reproduces. The check prints the path. Give each open finding an id in `CHECKS` and a line under an `## Open findings` heading here.
 - `FAIL` means a new violation. The check prints the counterexample as numbered steps in the code's words.
 - `FIXED?` means a known finding no longer reproduces. Confirm the fix in the Java code, then set that check's expectation to `pass` in `CHECKS` in `check.sh` and close the finding here.
 - `ERROR` means TLC did not finish, usually a syntax error after a model edit.
@@ -55,13 +54,14 @@ Read every result with the pstack `/statechart` skill as well. It shows each vio
 
 ## A real bug or a modeling error
 
-For each `FAIL`, replay the path against the real code, one step per numbered line. Use `formal/run-lifecycle/replay/Replay.java` as the pattern: it drives the real `Session`, `Run`, `TraceWriter` and `TraceFiles` through the test `Harness` and holds one thread at a chosen point. If the path cannot happen in the Java code, the model is wrong. Fix the model action that allowed the impossible step, and never weaken a property to make it pass. If the path happens in the Java code, it is a bug. Report it with the path, and do not change the property.
+For each `FAIL`, replay the path against the real code as a Gradle test, one step per numbered line. Use `RunNumberTest` and the two `anUntracedRunEnds...` tests in `FailureTest` as the pattern: they drive the real `Session`, `Run`, `TraceWriter` and `TraceFiles` through the test `Harness`, and `RunNumberTest` holds one writer thread at a chosen point with a `File` subclass instead of a sleep. If the path cannot happen in the Java code, the model is wrong. Fix the model action that allowed the impossible step, and never weaken a property to make it pass. If the path happens in the Java code, it is a bug. Report it with the path, and do not change the property.
 
 ## Bounds and assumptions
 
 - Each check runs at most 2 OpMode runs, a batch capacity of 1, at most 2 team records and 1 gamepad record per run. The bounds of each check are in `CHECKS` in `check.sh`. Capacity 1 makes a full batch common, so the drop path is checked.
 - A writer may throw at `TraceFiles.next`, at file creation, in `drain` or in `finish`, and `Run.begin` may throw before `writer.start()`. Each check names the failures it allows in `FailAt`.
-- The SDK calls the Session hooks in order on one thread. The model also lets the SDK init the next OpMode without `onOpModePostStop`. That stands for Restart Robot, where `TracerHook.attach` closes the old Session, and for any other missed stop.
+- The SDK calls the Session hooks in order on one thread. The model also lets the SDK init the next OpMode without `onOpModePostStop`, and `SdkPreInit` then stands for `Session.close()` from either `onOpModePreInit` or `TracerHook.attach`. That path is rare. In the SDK 11.0.0 and 12.0.0 bytecode, `OpModeManagerImpl.runActiveOpMode` calls `callActiveOpModeStop()`, which sends `onOpModePostStop`, before `performOpModeSwap()` and the next `callActiveOpModeInit()`. Restart Robot runs `EventLoopManager.stopEventLoop()` -> `OpModeManagerImpl.stopActiveOpMode()` -> `callActiveOpModeStop()` before `FtcEventLoop` is rebuilt and `TracerHook.attach` runs. The chain from `stopEventLoop()` down is SDK bytecode. The order of stop before rebuild is not in the SDK. It comes from `requestRobotRestart`, which calls `shutdownRobot()` before `requestRobotSetup`, in `FtcRobotController/src/main/java/org/firstinspires/ftc/robotcontroller/internal/FtcRobotControllerActivity.java`. That file is source in the team's project, and a team that edits it can change the order. The stop is missed only when another listener's `onOpModePostStop` throws, because `callActiveOpModeStop` has no try/catch per listener. The event loop then ends, so no next init follows. The stop line comes at Restart Robot through `TracerHook.attach`, or never if the app dies.
+- `TraceFiles.HIGHEST_CLAIMED` is static, so `highClaimed` outlives Restart Robot. A restart of the app clears it; then `next` trusts the files on disk and `createNewFile` skips a number whose file exists.
 - The team's code may record at any time after its run began, also after stop.
 - The writer's 20 ms sleep and its drain on every fifth tick are a free choice between drain and sleep.
 - Nothing interrupts the `Tracer-writer` thread. The `InterruptedException` branch is not modeled.
@@ -72,13 +72,17 @@ For each `FAIL`, replay the path against the real code, one step per numbered li
 
 - Whether any Tracer call can throw into the team's code. `TracingTelemetry`, `TracingHardwareMap`, `TracedMotor`, `TracedServo` and `TracedCRServo` are outside the model.
 - Other locks on the team's thread, such as `HardwareMap.lock` in `TracingHardwareMap`.
-- `TraceFiles.next` deleting old Traces, `LineOut`, `NameTable`, `LoopClock` and the Trace format.
+- Which old Traces `TraceFiles.next` deletes. The model lets any Trace file vanish at any time when `Deletes = TRUE`, which covers deletion by hand and by `next`. It does not model the `LIVE` set that keeps `next` away from a Trace still being written; `TraceLimitsTest.neverDeletesATraceWhoseWriterIsStillGoing` covers that.
+- An app restart, which clears `TraceFiles.HIGHEST_CLAIMED`.
+- `LineOut`, `NameTable`, `LoopClock` and the Trace format.
 - `Tracer.log` from an old OpMode's thread after the next run began. It records into `Run.current`, which is the new run.
 
-## Open findings
+## Fixed findings
 
-- **F1, run number shared by two runs.** Check `own-run-number`. `TraceFiles.next` picks one more than the highest run number on disk, but the file appears only later, when `TraceWriter.open` creates it on the writer thread. `Run.stop` returns at once, so the next run's writer can list the folder before the last run's writer has created its file. Path: the SDK inits OpMode 1 and writer 1 starts. The SDK stops OpMode 1 and inits OpMode 2. Writer 1 lists the folder and picks run 1. Writer 2 lists the folder and also picks run 1. With the same OpMode name in the same second, both writers open the same file. `replay.sh` reproduces it on the real classes: both runs log `init run=1` and `stop run=1`, and the one file mixes both runs. It needs the next init before the last writer has created its file, so a slow card makes it more likely. Mutant `next-and-create-atomic` shows that the property holds when picking the number and creating the file are one step for all writers.
-- **F2, no stop line for an untraced run cut short.** Check `stop-line-comes-untraced`. When `Run.begin` throws, `Session` keeps the OpMode in `untraced` and logs the failed stop line at `onOpModePostStop`. If the SDK inits the next OpMode first, or Restart Robot replaces the Session, `untraced` is dropped and that run never gets a stop line. `replay.sh` reproduces the Restart Robot path. Whether the SDK sends `onOpModePostStop` to the old Session before it reattaches has not been checked against the SDK.
+No finding is open. The two below were found by this model and fixed. Each check now passes, and a mutant that restores the old code must fail it.
+
+- **F1, run number shared by two runs.** Checks `own-run-number` and `own-run-number-deletes`. `TraceFiles.next` picked one more than the highest run number on disk, but `TraceWriter.open` created the file later, and `Run.stop` returns at once. So the next run's writer could list the folder before the last one had created its file, and both used run 1 and one file. Now `next` claims the number and creates the empty file with `createNewFile` in one `synchronized (CLAIMS)` block shared by every `TraceFiles`, and it never goes below `HIGHEST_CLAIMED`. `RunNumberTest` replays the path with two OpModes of different names, so the exclusive create alone cannot save a run number when the lock is gone. Mutant `old-next` restores the old `next` and fails `own-run-number`. Mutant `no-claims-lock` keeps the exclusive create but drops the lock, and fails `own-run-number`. Mutant `no-high-water` drops `HIGHEST_CLAIMED` and fails `own-run-number-deletes`, where run 1's file is deleted before writer 2 lists the folder.
+- **F2, no stop line for an untraced run cut short.** Check `stop-line-comes-untraced`. When `Run.begin` threw, `Session` kept the OpMode in `untraced`, but `onOpModePreInit` set `untraced = null` and Restart Robot replaced the Session, so the run never got its stop line. Now `Session.close()` calls `endUntraced()`, which logs the failed stop line once and clears `untraced`. `onOpModePreInit` and `TracerHook.attach` both call `close()`. The two `anUntracedRunEnds...` tests in `FailureTest` replay both paths. Mutant `untraced-dropped-at-init` restores the silent clear and fails the check.
 
 ## Coverage record
 
@@ -86,12 +90,12 @@ Sync commit: `636491d` (2026-12-07). The model was last confirmed against this c
 
 | File | Functions and lines covered | Model actions | Checks |
 |---|---|---|---|
-| `src/main/java/org/ftcagentkit/tracer/Session.java` | `onOpModePreInit` (clears `untraced`, `close()`, `Run.begin`, catch sets `untraced`), `onOpModePreStart`, `onOpModePostStop` (`run.stop()` or the failed stop line), `close` | `SdkPreInit`, `SessionClose`, `RunBegin`, `SdkPreStart`, `SdkPostStop` | all |
+| `src/main/java/org/ftcagentkit/tracer/Session.java` | `onOpModePreInit` (`close()`, `Run.begin`, catch sets `untraced`), `onOpModePreStart`, `onOpModePostStop` (`run.stop()` or `endUntraced()`), `close` (`endUntraced()`, then stops a run left open), `endUntraced` | `SdkPreInit`, `SessionClose`, `RunBegin`, `SdkPreStart`, `SdkPostStop` | all |
 | `src/main/java/org/ftcagentkit/tracer/Run.java` | `begin` (records init, `writer.start()`, then `current = run`), `start`, `stop` (in order: text(STOP), `stopAccepting`, `current = null`, `requestStop`) | `RunBegin`, `SdkPreStart`, `StopRecord`, `StopAccepting`, `StopRequest` | all |
 | `src/main/java/org/ftcagentkit/tracer/Recorder.java` | every `synchronized (lock)` block, `appendLocked` (accepting check, capacity, `dropped++`), `swap`, `stopAccepting` | `Record`, `TeamRecord`, `WSample`, `WSwap`, `StopAccepting` | loss-one-run, loss-two-runs |
-| `src/main/java/org/ftcagentkit/tracer/TraceWriter.java` | `run` (read `stopRequested`, sample, drain on stop or fifth tick, break, `finish`), its catch block (`stopAccepting`, `awaitStopRequest`, failed stop line), `open`, `drain`, `finish`, `requestStop`, `awaitStopRequest` | `WList`, `WCreate`, `WReadStop`, `WSample`, `WSwap`, `WProcess`, `WFinish`, `Fail`, `WFailedStopLine` | all |
-| `src/main/java/org/ftcagentkit/tracer/TraceFiles.java` | `next` (lists the folder, picks the highest run plus one; the caller creates the file) | `WList`, `WCreate` | own-run-number |
-| `src/main/java/org/ftcagentkit/tracer/TracerHook.java` | `attach` (unregisters and closes the old Session, registers a new one) | `SdkPreInit` when the SDK moves on without `onOpModePostStop`, `SessionClose` | stop-line-comes-traced, stop-line-comes-untraced |
+| `src/main/java/org/ftcagentkit/tracer/TraceWriter.java` | `run` (read `stopRequested`, sample, drain on stop or fifth tick, break, `finish`), its catch block (`stopAccepting`, `awaitStopRequest`, failed stop line), `open` (sets `opened` to the claim, then opens the claimed file), the `finally` that calls `TraceFiles.release` on `opened`, `drain`, `finish`, `requestStop`, `awaitStopRequest` | `WClaim`, `WOpen`, `WReadStop`, `WSample`, `WSwap`, `WProcess`, `WFinish`, `Fail`, `WFailedStopLine` | all |
+| `src/main/java/org/ftcagentkit/tracer/TraceFiles.java` | `next` (one `synchronized (CLAIMS)` block: lists the folder, picks one more than the highest of the files and `HIGHEST_CLAIMED`, deletes old Traces not in `LIVE`, `createNewFile` with retry), `release` | `WClaim`, `DeleteTrace` | own-run-number, own-run-number-deletes |
+| `src/main/java/org/ftcagentkit/tracer/TracerHook.java` | `attach` (unregisters and closes the old Session, registers a new one) | `SdkPreInit` when the SDK moves on without `onOpModePostStop` (its `endUntraced()`), `SessionClose` | stop-line-comes-traced, stop-line-comes-untraced |
 | `src/main/java/org/ftcagentkit/tracer/GamepadSampler.java` | `sample` records on the writer thread | `WSample` | loss-one-run |
 | `src/main/java/org/ftcagentkit/tracer/Tracer.java` | `log` and `loopStart` record through `Run.current` | `TeamRecord` | loss-one-run, loss-two-runs |
 
@@ -105,4 +109,7 @@ The mutants in `check.sh` and the Java change each one mirrors:
 | `no-await-stop` | the catch block of `TraceWriter.run` no longer calls `awaitStopRequest()` | stop-lines (`StopLineOnlyAfterStop`) |
 | `lock-over-disk` | `TraceWriter.drain` processes the batch inside Recorder's `synchronized (lock)` | loss-one-run (`LoopNeverWaitsOnDisk`) |
 | `no-request-stop` | `Run.stop` no longer calls `writer.requestStop()` | stop-line-comes-traced (`EveryStoppedRunGetsStopLine`) |
-| `next-and-create-atomic` | a fix for F1, not a break: one lock around `TraceFiles.next` and file creation | own-run-number must pass |
+| `old-next` | `TraceFiles.next` picks the number from the listing alone, and `TraceWriter.open` creates the file later, as before the F1 fix | own-run-number (`OwnRunNumber`) |
+| `no-claims-lock` | `TraceFiles.next` drops `synchronized (CLAIMS)` and keeps `createNewFile`, so another writer can list the folder between this one picking the number and creating its file | own-run-number (`OwnRunNumber`) |
+| `no-high-water` | `TraceFiles.next` drops `HIGHEST_CLAIMED` and trusts only the files on disk | own-run-number-deletes (`OwnRunNumber`) |
+| `untraced-dropped-at-init` | `onOpModePreInit` sets `untraced = null` without the failed stop line, as before the F2 fix | stop-line-comes-untraced (`EveryStoppedRunGetsStopLine`) |

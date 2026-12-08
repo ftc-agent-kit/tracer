@@ -123,7 +123,7 @@ the call, the summary says `none`.
 | Limit | Value | What happens |
 |---|---|---|
 | Size of one Trace | 64 MiB | Entries and counts stop. A `#truncated` line is written once. The summary is still written after it, so the file can pass the limit by the size of the summary. |
-| All Traces together | 512 MiB | Before a run opens its file, the oldest Traces are deleted until the rest total at most 448 MiB. |
+| All Traces together | 512 MiB | Before a run opens its file, the oldest Traces are deleted until the rest total at most 448 MiB. A Trace still being written is never deleted. |
 | Names per run | 4096 | Records under further names go to `run:nameOverflow`. |
 | Records per 100 ms | 32768 | Extra records are dropped and counted in `#dropped`. |
 
@@ -143,7 +143,9 @@ Traces live in `/sdcard/FIRST/tracer/`. One file per run.
 ```
 
 The run number has at least five digits. It is one more than the highest run number in the
-folder, so it keeps rising after old files are deleted. In the OpMode name, every character other
+folder, so it keeps rising after old files are deleted. Two runs never share a number or a file,
+even when the next run inits before the last Trace is closed. Until the Robot Controller app
+restarts, a number is not used again, even if its file was deleted. In the OpMode name, every character other
 than `A-Z`, `a-z`, `0-9` and `_` becomes `_`, and the name is cut to 40 characters. The time is the
 hub's clock when init was pressed.
 
@@ -190,7 +192,8 @@ stop run=<n|?> file=<path|?> failed=true opmode=<name>
 
 The warning comes first and names the cause. It is `not tracing this run` when the Tracer could not
 set up the run, or `writer failed run=<n|?> opmode=<name>` when the file could not be opened or
-written. The failed stop line still comes only after the OpMode stops. `run` and `file` are `?`
+written. The failed stop line still comes only after the OpMode stops. If the Tracer never hears
+that the OpMode stopped, the line comes at the next init or at Restart Robot. `run` and `file` are `?`
 when no file was named. Otherwise the file holds what was written before the failure and has no
 `#end`. The OpMode runs as it would without the Tracer either way.
 
@@ -444,6 +447,14 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 - The SDK finds the hook in a library jar inside the APK. FTC Dashboard 0.4.16 attaches with the
   same annotation from a library, so this is likely.
 - After Restart Robot, each run is recorded once, not twice.
+- The SDK tells the Tracer that an OpMode stopped before it inits the next OpMode, and before it
+  attaches the Tracer again after Restart Robot. The OpMode manager's order is read from the SDK
+  11.0.0 and 12.0.0 bytecode. The Restart Robot order is read from `requestRobotRestart` and
+  `requestRobotSetup` in
+  `FtcRobotController/src/main/java/org/firstinspires/ftc/robotcontroller/internal/FtcRobotControllerActivity.java`,
+  which is source in the team's project. A team that edits that file can change the order. If
+  another listener's stop hook throws, the SDK may skip the Tracer's, and the event loop ends. No
+  next init follows. The stop line then comes at Restart Robot, or never if the app dies.
 - `/sdcard/FIRST/tracer/` can be created and written by the Robot Controller app.
 - The motor and servo copies drive the real Lynx controllers exactly like the originals. On the
   desktop the hub calls matched call for call.

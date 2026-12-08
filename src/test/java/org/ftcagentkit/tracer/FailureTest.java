@@ -7,6 +7,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerNotifier;
 import com.qualcomm.robotcore.eventloop.opmode.SdkLifecycle;
 import com.qualcomm.robotcore.hardware.DcMotorEx;
 
@@ -58,6 +59,55 @@ public class FailureTest {
         assertEquals("stop run=? file=? failed=true opmode=Test OpMode", lines.get(1));
         assertFalse(op.telemetry instanceof TracingTelemetry);
         assertFalse(op.hardwareMap instanceof TracingHardwareMap);
+    }
+
+    /**
+     * A card that lets the Tracer create its Trace file, then turns that file into a folder before
+     * the Tracer can open it. {@code TraceFiles.next} reads the folder's path once more after the
+     * create, which is where the swap happens.
+     */
+    @SuppressWarnings("serial")
+    static final class FileTurnsIntoAFolder extends File {
+        private boolean swapped;
+
+        FileTurnsIntoAFolder(File path) {
+            super(path.getPath());
+        }
+
+        @Override public String getAbsolutePath() {
+            synchronized (this) {
+                File[] made = swapped ? null : super.listFiles();
+                if (made != null && made.length == 1 && made[0].isFile()) {
+                    swapped = made[0].delete() && made[0].mkdir();
+                }
+            }
+            return super.getAbsolutePath();
+        }
+    }
+
+    @Test public void aClaimedFileThatCannotBeOpenedIsNamedInTheFailureLines() throws Exception {
+        File dir = new FileTurnsIntoAFolder(new File(tmp.getRoot(), "tracer"));
+        Harness h = new Harness(dir);
+        RunNumberTest.Idle op = new RunNumberTest.Idle();
+        h.init(op);
+        h.stop(op);
+        assertTrue(h.session.run().writer.awaitDone(5000));
+        File[] left = dir.getAbsoluteFile().listFiles();
+        assertNotNull(left);
+        assertEquals(1, left.length);
+        assertTrue("the claimed name is now a folder", left[0].isDirectory());
+
+        RunNumberTest.Idle next = new RunNumberTest.Idle();
+        h.init(next);
+        h.stop(next);
+        assertNotNull("the next run is traced", h.trace().end);
+
+        List<String> lines = logcat();
+        assertEquals(4, lines.size());
+        assertEquals("writer failed run=1 opmode=Test OpMode", lines.get(0));
+        assertEquals("stop run=1 file=" + left[0].getPath() + " failed=true opmode=Test OpMode", lines.get(1));
+        assertTrue(lines.get(2), lines.get(2).startsWith("init run=2 "));
+        assertTrue(lines.get(3), lines.get(3).startsWith("stop run=2 "));
     }
 
     /** On Android an exception that leaves any thread ends the app, OpMode included. */
@@ -114,6 +164,44 @@ public class FailureTest {
         assertEquals(1, beforeStop.size());
         assertEquals("not tracing this run", beforeStop.get(0));
         assertEquals(Arrays.asList("not tracing this run", "stop run=? file=? failed=true opmode=ShooterTeleOp"), logcat());
+    }
+
+    @Test public void anUntracedRunEndsWithAFailedStopLineWhenTheNextInitComesBeforeItsStop() throws Exception {
+        Harness h = new Harness(tmp.newFolder());
+        h.opModeNameFailure = new IllegalStateException("no name");
+        RunNumberTest.Idle untraced = new RunNumberTest.Idle();
+        h.init(untraced);
+        h.opModeNameFailure = null;
+        IterativeOpModeTraceTest.ShooterTeleOp next = new IterativeOpModeTraceTest.ShooterTeleOp();
+        h.init(next);
+        h.stop(next);
+        TraceFile t = h.trace();
+        h.session.onOpModePostStop(untraced);
+
+        assertNotNull("the next run is traced", t.end);
+        List<String> lines = logcat();
+        assertEquals(4, lines.size());
+        assertEquals("not tracing this run", lines.get(0));
+        assertEquals("stop run=? file=? failed=true opmode=Idle", lines.get(1));
+        assertTrue(lines.get(2), lines.get(2).startsWith("init run=1 "));
+        assertTrue(lines.get(3), lines.get(3).startsWith("stop run=1 "));
+    }
+
+    @Test public void anUntracedRunEndsWithAFailedStopLineWhenRestartRobotComesBeforeItsStop() {
+        TracerHookTest.Manager manager = new TracerHookTest.Manager();
+        File folder = new File(tmp.getRoot(), "tracer");
+        TracerHook.attach(manager, () -> {
+            throw new IllegalStateException("no name");
+        }, folder, LogSink.LOGCAT);
+        OpModeManagerNotifier.Notifications old = manager.listener;
+        RunNumberTest.Idle untraced = new RunNumberTest.Idle();
+        old.onOpModePreInit(untraced);
+        TracerHook.attach(new TracerHookTest.Manager(), () -> "Next", folder, LogSink.LOGCAT);
+        old.onOpModePostStop(untraced);
+
+        String attached = "attached folder=" + folder.getPath();
+        assertEquals(Arrays.asList(attached, "not tracing this run", "stop run=? file=? failed=true opmode=Idle", attached),
+                logcat());
     }
 
     static final class ThrowsInInit extends OpMode {

@@ -84,9 +84,40 @@ public class TraceLimitsTest {
 
         assertEquals(6, next.run);
         assertTrue(next.file.getName(), next.file.getName().startsWith("00006-Next_OpMode-"));
-        assertEquals("oldest deleted until a full run fits under the total",
-                new TreeSet<>(Arrays.asList("00004-Old-20260101-000004.txt", "00005-Old-20260101-000005.txt", "notes.txt")),
+        assertEquals("oldest deleted until a full run fits under the total, then the new Trace created",
+                new TreeSet<>(Arrays.asList("00004-Old-20260101-000004.txt", "00005-Old-20260101-000005.txt", "notes.txt",
+                        next.file.getName())),
                 new TreeSet<>(Arrays.asList(dir.list())));
+        assertEquals(0, next.file.length());
+    }
+
+    @Test public void neverDeletesATraceWhoseWriterIsStillGoing() throws Exception {
+        File dir = tmp.getRoot();
+        TraceFiles files = new TraceFiles(dir, 16_000, 20_000);
+        TraceFiles.Opened live = files.next("Slow Writer", 0);
+        write(live.file, 10_000);
+        TraceFiles.Opened next = files.next("Next OpMode", 0);
+
+        assertEquals(2, next.run);
+        assertEquals("the live Trace is kept", 10_000, live.file.length());
+        TraceFiles.release(live);
+        TraceFiles.release(next);
+        TraceFiles.Opened third = files.next("Third", 0);
+        assertEquals(3, third.run);
+        assertEquals("once released, the oldest Trace is deleted again",
+                new TreeSet<>(Arrays.asList(next.file.getName(), third.file.getName())),
+                new TreeSet<>(Arrays.asList(dir.list())));
+    }
+
+    @Test public void aRunNumberIsNeverClaimedTwiceInOneAppSessionEvenIfItsFileIsDeleted() throws Exception {
+        File dir = tmp.getRoot();
+        TraceFiles files = new TraceFiles(dir, 16_000, 1_000_000);
+        TraceFiles.Opened first = files.next("Auto", 0);
+        TraceFiles.release(first);
+        assertTrue(first.file.delete());
+
+        TraceFiles afterRestartRobot = new TraceFiles(dir, 16_000, 1_000_000);
+        assertEquals(2, afterRestartRobot.next("Auto", 0).run);
     }
 
     @Test public void runNumbersKeepRisingAfterDeletion() throws Exception {
