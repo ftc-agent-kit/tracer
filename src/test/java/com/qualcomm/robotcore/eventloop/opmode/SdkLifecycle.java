@@ -26,18 +26,27 @@ public final class SdkLifecycle {
     }
 
     /**
-     * What {@code runActiveOpMode} does after the swap and before {@code callActiveOpModeInit}, in
-     * SDK 11.0.0 to 12.0.0: every OpMode but the default one gets the manager's devices reset.
-     * The manager resets motors and servos first, then the rest; each device once.
+     * What {@code runActiveOpMode} does after the swap and before {@code callActiveOpModeInit}:
+     * every OpMode but the default one gets the manager's devices reset, by the SDK's own
+     * {@code resetHardwareForOpMode}. {@code SdkFactsTest} pins that order in the bytecode.
      */
     public static void resetHardware(OpMode opMode, HardwareMap managerMap) {
         if (opMode instanceof OpModeManagerImpl.DefaultOpMode) return;
-        java.util.Set<com.qualcomm.robotcore.hardware.HardwareDevice> done = new java.util.LinkedHashSet<>();
-        done.addAll(managerMap.getAll(com.qualcomm.robotcore.hardware.DcMotor.class));
-        done.addAll(managerMap.getAll(com.qualcomm.robotcore.hardware.Servo.class));
-        for (com.qualcomm.robotcore.hardware.HardwareDevice d : done) d.resetDeviceConfigurationForOpMode();
-        for (com.qualcomm.robotcore.hardware.HardwareDevice d : managerMap.unsafeIterable()) {
-            if (!done.contains(d)) d.resetDeviceConfigurationForOpMode();
+        OpModeManagerImpl manager = managerWithoutAndroid();
+        manager.hardwareMap = managerMap;
+        manager.resetHardwareForOpMode();
+    }
+
+    /** The manager's constructor needs an Activity; resetHardwareForOpMode reads only hardwareMap. */
+    private static OpModeManagerImpl managerWithoutAndroid() {
+        try {
+            java.lang.reflect.Field f = Class.forName("sun.misc.Unsafe").getDeclaredField("theUnsafe");
+            f.setAccessible(true);
+            Object unsafe = f.get(null);
+            return (OpModeManagerImpl) unsafe.getClass().getMethod("allocateInstance", Class.class)
+                    .invoke(unsafe, OpModeManagerImpl.class);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
         }
     }
 

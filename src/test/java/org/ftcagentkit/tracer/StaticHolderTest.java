@@ -12,8 +12,6 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -65,9 +63,7 @@ public class StaticHolderTest {
     }
 
     private static final class Outcome {
-        final List<String> hubCalls = new ArrayList<>();
-        /** The SDK resets devices in its map's hash order, which differs from one map to the next. */
-        final List<String> resets = new ArrayList<>();
+        FakeHub.Comparable hubCalls;
         TeleOp teleOp;
         TraceFile teleOpTrace;
     }
@@ -86,13 +82,7 @@ public class StaticHolderTest {
         h.start(o.teleOp);
         Harness.await(o.teleOp, () -> o.teleOp.loops.get() > 8);
         h.stop(o.teleOp);
-        for (String call : h.hub.calls()) {
-            // Copying a motor reads its type once; LynxDcMotorController.getMotorType returns a cached field.
-            if (call.startsWith("DcMotorControllerEx.getMotorType")) continue;
-            if (call.contains("resetDeviceConfigurationForOpMode")) o.resets.add(call);
-            else o.hubCalls.add(call);
-        }
-        java.util.Collections.sort(o.resets);
+        o.hubCalls = h.hub.comparable();
         if (traced) o.teleOpTrace = h.trace();
         return o;
     }
@@ -107,8 +97,7 @@ public class StaticHolderTest {
         assertEquals(without.teleOp.sameDrive, with.teleOp.sameDrive);
         // The servo's scale range and direction reset too: unreset, setPosition(1) would reach the hub as 0.2.
         assertEquals(without.hubCalls, with.hubCalls);
-        assertEquals(without.resets, with.resets);
-        assertEquals(4, with.resets.size());
+        assertEquals(4, with.hubCalls.resets.size());
     }
 
     @Test public void theSecondRunRecordsAStaticDevice() throws Exception {

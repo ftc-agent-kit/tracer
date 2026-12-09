@@ -43,6 +43,41 @@ final class FakeHub {
         return new ArrayList<>(calls);
     }
 
+    /**
+     * The calls in an order two runs can share: the SDK resets devices in its map's hash order,
+     * which differs from one run to the next, so the resets are sorted and kept apart.
+     */
+    static final class Comparable {
+        final List<String> ordered = new ArrayList<>();
+        final List<String> resets = new ArrayList<>();
+        /** Copying a motor reads its type once; LynxDcMotorController.getMotorType returns a cached field. */
+        final List<String> typeReads = new ArrayList<>();
+
+        @Override public boolean equals(Object o) {
+            return o instanceof Comparable && ordered.equals(((Comparable) o).ordered) && resets.equals(((Comparable) o).resets);
+        }
+
+        @Override public int hashCode() {
+            return ordered.hashCode() * 31 + resets.hashCode();
+        }
+
+        @Override public String toString() {
+            return "resets " + resets + "\nthen " + ordered;
+        }
+    }
+
+    synchronized Comparable comparable() {
+        Comparable c = new Comparable();
+        for (String call : calls) {
+            if (call.startsWith("DcMotorControllerEx.getMotorType")) c.typeReads.add(call);
+            else if (call.contains("resetDeviceConfigurationForOpMode")) c.resets.add(call);
+            else c.ordered.add(call);
+        }
+        java.util.Collections.sort(c.resets);
+        java.util.Collections.sort(c.typeReads);
+        return c;
+    }
+
     synchronized void clearCalls() {
         calls.clear();
     }

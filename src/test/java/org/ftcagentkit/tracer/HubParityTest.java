@@ -18,8 +18,6 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /** The hub receives exactly the same calls, in the same order, with the Tracer attached. */
@@ -67,6 +65,10 @@ public class HubParityTest {
             gate.getPosition();
             spinner.setPower(n % 3 - 1);
             spinner.setDirection(n % 2 == 0 ? DcMotorSimple.Direction.FORWARD : DcMotorSimple.Direction.REVERSE);
+            if (PULSE_WIDTH != null) {
+                pulseWidth(gate, 1000 + n);
+                pulseWidth(spinner, 1500);
+            }
             if (n == ACTIVE_LOOPS - 1) {
                 ((DcMotorEx) intake).setMotorDisable();
                 ((ServoImplEx) gate).setPwmDisable();
@@ -74,33 +76,47 @@ public class HubParityTest {
         }
     }
 
-    private static List<String> run(Harness h) throws Exception {
+    /** SDK 12's setPulseWidth(double) on ServoImplEx and CRServoImplEx, or null on SDK 11. */
+    private static final String PULSE_WIDTH = pulseWidthOrNull();
+
+    private static String pulseWidthOrNull() {
+        try {
+            ServoImplEx.class.getMethod("setPulseWidth", double.class);
+            return "setPulseWidth";
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+    }
+
+    /** Calls setPulseWidth through the device's own class, as code built against SDK 12 does. */
+    private static void pulseWidth(Object device, double microseconds) {
+        try {
+            device.getClass().getMethod(PULSE_WIDTH, double.class).invoke(device, microseconds);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static FakeHub.Comparable run(Harness h) throws Exception {
         BusyOpMode op = new BusyOpMode();
         h.init(op);
         h.start(op);
         Harness.await(op, () -> op.loops.get() > ACTIVE_LOOPS + 5);
         h.stop(op);
-        return h.hub.calls();
+        return h.hub.comparable();
     }
 
     @Test public void hubCallsAreIdentical() throws Exception {
-        List<String> without = run(new Harness(tmp.newFolder(), TraceFiles.DEFAULT_RUN_LIMIT, TraceFiles.DEFAULT_TOTAL_LIMIT, false));
+        FakeHub.Comparable without = run(new Harness(tmp.newFolder(), TraceFiles.DEFAULT_RUN_LIMIT, TraceFiles.DEFAULT_TOTAL_LIMIT, false));
         Harness traced = new Harness(tmp.newFolder());
-        List<String> with = run(traced);
+        FakeHub.Comparable with = run(traced);
         TraceFile t = traced.trace();
 
-        List<String> extra = new ArrayList<>();
-        List<String> withoutCachedReads = new ArrayList<>();
-        for (String call : with) {
-            // Copying a motor reads its type once; LynxDcMotorController.getMotorType returns a cached field.
-            if (call.startsWith("DcMotorControllerEx.getMotorType")) extra.add(call);
-            else withoutCachedReads.add(call);
-        }
-        assertTrue("the run made hub calls: " + without.size(), without.size() > ACTIVE_LOOPS * 10);
-        assertEquals(without, withoutCachedReads);
-        // The map hands devices out in hash order, so the copy order is not fixed.
-        java.util.Collections.sort(extra);
-        assertEquals("[DcMotorControllerEx.getMotorType[0], DcMotorControllerEx.getMotorType[1]]", extra.toString());
+        assertTrue("the run made hub calls: " + without.ordered.size(), without.ordered.size() > ACTIVE_LOOPS * 10);
+        assertEquals(without, with);
+        assertEquals(2, with.resets.size());
+        assertEquals("[]", without.typeReads.toString());
+        assertEquals("[DcMotorControllerEx.getMotorType[0], DcMotorControllerEx.getMotorType[1]]", with.typeReads.toString());
 
         assertEquals(ACTIVE_LOOPS, t.summary.get("dev:shooter.setVelocity").calls);
         assertEquals(ACTIVE_LOOPS, t.summary.get("dev:shooter.setVelocity.RADIANS").calls);
@@ -115,6 +131,13 @@ public class HubParityTest {
         assertEquals("REVERSE", t.summary.get("dev:gate.setDirection").last);
         assertEquals(ACTIVE_LOOPS, t.summary.get("dev:spinner.setDirection").calls);
         assertEquals(ACTIVE_LOOPS, t.summary.get("dev:spinner.setDirection").changes);
+        if (PULSE_WIDTH != null) {
+            assertEquals(ACTIVE_LOOPS, without.ordered.stream().filter(c -> c.startsWith("ServoControllerEx.setPulseWidth[0,")).count());
+            assertEquals(ACTIVE_LOOPS, t.summary.get("dev:gate.setPulseWidth").calls);
+            assertEquals(ACTIVE_LOOPS, t.summary.get("dev:gate.setPulseWidth").changes);
+            assertEquals(String.valueOf(1000 + ACTIVE_LOOPS - 1), t.summary.get("dev:gate.setPulseWidth").last);
+            assertEquals(1, t.summary.get("dev:spinner.setPulseWidth").changes);
+        }
         assertEquals(0, t.faults);
     }
 }

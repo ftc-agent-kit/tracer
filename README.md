@@ -65,8 +65,8 @@ changes.
 |---|---|---|
 | Motor commands | `dev:<motor>.setPower`, `.setVelocity`, `.setVelocity.<AngleUnit>`, `.setTargetPosition`, `.setMode`, `.setDirection`, `.setZeroPowerBehavior`, `.motorEnabled` | the value passed changes |
 | Motor reads your code makes | `dev:<motor>.getCurrentPosition`, `.getVelocity`, `.getVelocity.<AngleUnit>`, `.getCurrent.<CurrentUnit>` | the returned value changes |
-| Servo commands | `dev:<servo>.setPosition`, `.setDirection`, `.pwmEnabled` | the value passed changes |
-| CR servo commands | `dev:<crservo>.setPower`, `.setDirection`, `.pwmEnabled` | the value passed changes |
+| Servo commands | `dev:<servo>.setPosition`, `.setDirection`, `.pwmEnabled`, `.setPulseWidth` (SDK 12) | the value passed changes |
+| CR servo commands | `dev:<crservo>.setPower`, `.setDirection`, `.pwmEnabled`, `.setPulseWidth` (SDK 12) | the value passed changes |
 | Driver Station telemetry | `tel:<caption>` for `addData`, `line:<n>` for an `addLine(text)` that is the n-th `addLine` call, with or without text, since the last update or clear | the shown value changes |
 | Team Events | `log:<name>` | the value changes |
 | Gamepads | `pad1:<field>`, `pad2:<field>` | the field changes, sampled every 20 ms |
@@ -100,10 +100,10 @@ the call, the summary says `none`.
 - Devices of any class other than the SDK's `DcMotorImplEx`, `ServoImplEx` and `CRServoImplEx`.
   This includes IMUs, sensors, odometry computers, cameras, `LynxModule`, voltage sensors,
   custom drivers and subclasses. They work as normal. Their header line says `not recorded`.
-- Motor methods not in the table, such as `getPower`, `isBusy`, `setPIDFCoefficients` and
-  `setTargetPositionTolerance`. Servo `getPosition`, `scaleRange` and `setPwmRange`.
-- `setPulseWidth` on a servo or CR servo. In SDK 12 this call moves the servo, and the Trace does
-  not show it. SDK 11 has no such call, and the Tracer must build against both.
+- Motor methods not in the table, such as `getPower`, `isBusy`, `setPIDFCoefficients`,
+  `setTargetPositionTolerance`, `setPowerFloat` and `setCurrentAlert`. Servo `getPosition`,
+  `getPulseWidth`, `scaleRange` and `setPwmRange`. `SdkFactsTest` lists every command the
+  Tracer leaves out, so a new one in a future SDK fails the build.
 - Telemetry given as a function (`addData(caption, () -> value)`), `Line.addData`, `Item.setValue`,
   `telemetry.log()` and `speak`. The Tracer does not call a team's function, because the SDK calls
   it at a different time.
@@ -447,6 +447,12 @@ This section is for the teammates who run the Tracer on a Control Hub for the fi
 here has run on a hub yet. Everything below was tested on a desktop JVM against the SDK's own
 OpMode, telemetry and hardware map classes, with a fake hub controller.
 
+Do the steps twice: once on a Team Repo at SDK 11.1.0, and once on a Team Repo at SDK 12.0.0. The
+SDK version is in `build.dependencies.gradle`, on the `org.firstinspires.ftc:RobotCore` line. Keep
+the two sets of results apart, and name the SDK version on each. Only SDK 12.0.0 has
+`setPulseWidth`: in that run, if an OpMode calls it, check that the Trace has
+`dev:<servo>.setPulseWidth`.
+
 ### Steps
 
 1. Check that the Team Repo has no other copy of a Tracer hook. Search it for `TracerHook` and
@@ -519,6 +525,7 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
   output of step 15.
 - Whether step 7 found the `attached` line, and the self-test lines from step 7.
 - For step 16, whether the robot drove the same. For step 17, the seconds you wrote down.
+- The SDK version of the Team Repo.
 - What step 1 found.
 - The source of the OpModes you ran.
 - One line per run on what you did and when, for example "init, waited 3 s, held right trigger,
@@ -550,8 +557,9 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 - The motor and servo copies drive the real Lynx controllers exactly like the originals. On the
   desktop the hub calls matched call for call, also for an auto and a teleop that share devices
   through a static field.
-- The SDK resets its devices before each OpMode's init, as in its 11.0.0 to 12.0.0 bytecode, and
-  the copies' reset matches it.
+- The SDK resets its devices before each OpMode's init, and the copies' reset matches it.
+  `SdkFactsTest` reads this order and each reset from the SDK the build compiles against, and the
+  tests run the SDK's own reset.
 - `OpMode.time` gives one loop-time sample per loop on the hub.
 - The hub's `logcat` supports `-e` and `-m` together, and the stop line matches.
 - The cost on the hub's CPU. The desktop benchmark is in `bench/results.txt`. The self-test

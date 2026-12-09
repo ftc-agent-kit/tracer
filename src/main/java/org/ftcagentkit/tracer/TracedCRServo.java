@@ -12,6 +12,7 @@ final class TracedCRServo extends CRServoImplEx implements TracedDevice {
     private static final int SET_POWER = DeviceNames.slot(METHODS, "setPower");
     private static final int SET_DIRECTION = DeviceNames.slot(METHODS, "setDirection");
     private static final int PWM_ENABLED = DeviceNames.slot(METHODS, "pwmEnabled");
+    private static final int SET_PULSE_WIDTH = DeviceNames.slot(METHODS, "setPulseWidth");
 
     private final DeviceNames names;
 
@@ -39,6 +40,12 @@ final class TracedCRServo extends CRServoImplEx implements TracedDevice {
     @Override public void setDirection(Direction direction) {
         super.setDirection(direction);
         names.text(SET_DIRECTION, TracedMotor.nameOf(direction));
+    }
+
+    /** SDK 12's {@code CRServoImplEx.setPulseWidth}; see {@link TracedServo#setPulseWidth}. */
+    public void setPulseWidth(double microseconds) {
+        TracedServo.sendPulseWidth(controllerEx, getPortNumber(), microseconds);
+        names.num(SET_PULSE_WIDTH, microseconds);
     }
 
     @Override public void setPwmEnable() {
