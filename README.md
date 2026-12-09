@@ -20,8 +20,8 @@ dependencies {
 }
 ```
 
-Not proven: this line has not resolved yet. It resolves after the `io.github.ftc-agent-kit`
-namespace is verified on the Central Portal and `./gradlew deployCentralPortal` has run once.
+Not proven: this line has not resolved yet. The `io.github.ftc-agent-kit` namespace is verified,
+and 0.1.0 has passed the Central Portal's checks. It resolves once 0.1.0 is released.
 
 That is the whole install. The Robot Controller finds the Tracer through the SDK's
 `@OnCreateEventLoop` hook, the same way FTC Dashboard attaches itself.
