@@ -587,9 +587,10 @@ the two sets of results apart, and name the SDK version on each. Only SDK 12.0.0
 ./gradlew deployCentralPortal       # signs and uploads the release to Maven Central
 ```
 
-`deployCentralPortal` reads `MVN_GPG_KEY`, `MVN_GPG_PASSWORD`, `SONATYPE_USERNAME` and
-`SONATYPE_PASSWORD` from environment variables, Gradle properties or `local.properties`. Other
-tasks never read them. Raise `version` in `build.gradle` before each release.
+`deployCentralPortal` reads `MVN_GPG_KEY`, `MVN_GPG_PASSWORD`, `CENTRAL_USERNAME` and
+`CENTRAL_PASSWORD` from environment variables, Gradle properties or `local.properties`, in that
+order. The last two are a user token of the Central Portal account that owns the
+`io.github.ftc-agent-kit` namespace. Other tasks never read them. Raise `version` in `build.gradle` before each release.
 
 The build needs JDK 17 and downloads the FTC SDK AARs from Maven Central. The tests use FTC
 Dashboard's real `MultipleTelemetry` from `maven.brott.dev`. Test-only stand-ins for a few Android

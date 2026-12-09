@@ -136,8 +136,8 @@ deployer {
         centralPortalSpec('centralPortal') {
             it.signing.key.set(it.signing.secret('MVN_GPG_KEY'))
             it.signing.password.set(it.signing.secret('MVN_GPG_PASSWORD'))
-            it.auth.user.set(it.auth.secret('SONATYPE_USERNAME'))
-            it.auth.password.set(it.auth.secret('SONATYPE_PASSWORD'))
+            it.auth.user.set(it.auth.secret('CENTRAL_USERNAME'))
+            it.auth.password.set(it.auth.secret('CENTRAL_PASSWORD'))
             it.allowMavenCentralSync.set(true)
         }
     }
