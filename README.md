@@ -42,7 +42,7 @@ cp build/libs/tracer-0.1.0.jar <TeamRepo>/TeamCode/libs/
 Then use `implementation files('libs/tracer-0.1.0.jar')` in `TeamCode/build.gradle`.
 
 To turn the Tracer down or off without a rebuild, see [Modes](#modes). To take it out, follow
-step 18 in [For the first robot run](#steps).
+step 20 in [For the first robot run](#steps).
 
 ## The two calls you may add
 
@@ -131,8 +131,10 @@ the call, the summary says `none`.
 An entry takes about 30 bytes. A run where 1000 values change every second reaches 64 MiB after
 about 35 minutes. A match is far below that.
 
-If the run is cut off without a stop, for example by a power loss, the file ends at the last
-write. Writes happen every 100 ms.
+If the run is cut off without a stop, for example by a power loss, the file has no `#end`. The
+Tracer writes every 100 ms and has Android put the file on storage at most once a second, so a
+power loss takes at most about the last second. A crash that only restarts the app loses
+nothing written.
 
 ## Modes
 
@@ -216,13 +218,16 @@ A run that is recorded gives three info lines.
 ```
 init run=<n> file=<path> mode=<FULL|LOG_ONLY> opmode=<name>
 start run=<n> file=<path> opmode=<name>
-stop run=<n> file=<path> entries=<n> bytes=<n> dropped=<n> truncated=<true|false> opmode=<name>
+stop run=<n> file=<path> entries=<n> bytes=<n> dropped=<n> truncated=<true|false> syncMaxMs=<n|?> opmode=<name>
 ```
 
 The `init` line comes when the file is open. The `start` line comes when the start entry is
 written. The `stop` line comes after the file is closed, so the file is complete when it appears.
 It can come up to about 100 ms after the OpMode stops. `start` is missing if the run never started.
 `entries` is the number of entry lines. `bytes` is the size of the whole file, `#end` line included.
+`syncMaxMs` is the longest that putting the file on storage took in this run, in whole
+milliseconds, on the Tracer's thread. It is `?` when storage refused to sync; a warning then
+says so, and the file is still written in full.
 
 A run the Tracer could not record ends with a warning and a failed stop line instead.
 
@@ -394,8 +399,9 @@ sends nothing more to the hub. In modes `LOG_ONLY` and `OFF` the copies record n
 OpMode gets the SDK's own devices. A device an OpMode kept from a `LOG_ONLY` or `OFF` run is the
 SDK's own device, so a later `FULL` run does not record it.
 
-Records go into memory on the OpMode thread. A separate thread writes the file every 100 ms. The
-OpMode thread does no file access. Your code never runs on the Tracer's thread.
+Records go into memory on the OpMode thread. A separate thread writes the file every 100 ms, at a
+lower priority than the OpMode thread. The OpMode thread does no file access. Your code never runs
+on the Tracer's thread.
 
 Most records allocate nothing. Three kinds of call allocate on your thread:
 
@@ -457,7 +463,7 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
    Self-Test**, press init, set the mode to `LOG_ONLY` with dpad down, press X, and write down
    every self-test line. Press stop. This is the go or no-go check. If the
    line is not there, do not press init. Run `adb logcat -d > logcat-0.txt`, take the Tracer out
-   as in step 18, and send back what you have. This stop is for this test only. In a team's normal
+   as in step 20, and send back what you have. This stop is for this test only. In a team's normal
    use a failed attach registers nothing, so the Kit's tracer skill goes on without the Tracer.
 8. Pick an iterative TeleOp that drives motors and servos and shows telemetry. Run it once in
    `LOG_ONLY`: press init, wait 3 seconds, press stop, and check that `tracer-live.txt` has an
@@ -467,7 +473,7 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
    stop without pressing start. Run `adb logcat -d > logcat-0.txt`. Go on only if the telemetry
    looked normal, nothing moved that does not move at init without the Tracer, and
    `tracer-live.txt` has an `init` line and a `stop` line for this run. If any check fails, take
-   the Tracer out as in step 18.
+   the Tracer out as in step 20.
 9. Run `adb logcat -c`.
 10. With the same TeleOp, press init. Wait 3 seconds. Press start. Drive with the sticks for
     about 30 seconds, with the robot still on blocks. Press A at least once. Press stop.
@@ -482,9 +488,16 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 15. Run `adb logcat -c`, press init, start and stop on any OpMode, then run
     `adb logcat -s Tracer:I -e '^stop run=' -m 1`. Note whether it printed the stop line and
     returned by itself. Then save `logcat-5.txt` as in step 11.
-16. Stop the live capture from step 5 with Ctrl+C.
-17. Run `adb pull /sdcard/FIRST/tracer/`.
-18. To take the Tracer out, first remove every `Tracer.` call and every
+16. If the Team Repo has an autonomous and a TeleOp that share motors through a static field, run
+    the autonomous (init, start, wait 5 seconds, stop), then the TeleOp (init, start, drive for 10
+    seconds, stop). Check that the robot drives in the TeleOp exactly as it does without the
+    Tracer, and that the TeleOp's Trace has `dev:` entries for those motors.
+17. Press init and start on any TeleOp. Drive with the sticks, and after about 20 seconds unplug
+    the robot's battery. Write down how many seconds after start you unplugged it. Plug the
+    battery back in and wait for the Robot Controller app.
+18. Stop the live capture from step 5 with Ctrl+C.
+19. Run `adb pull /sdcard/FIRST/tracer/`.
+20. To take the Tracer out, first remove every `Tracer.` call and every
     `import org.ftcagentkit.tracer.Tracer;` from the Team Repo, such as the `Tracer.loopStart();`
     line from step 13. The build fails while any is left. Then delete the
     `implementation files('libs/tracer-0.1.0.jar')` line from `TeamCode/build.gradle` and delete
@@ -499,6 +512,7 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 - `tracer-live.txt`, the six `logcat-*.txt` files (`logcat-0.txt` to `logcat-5.txt`) and the
   output of step 15.
 - Whether step 7 found the `attached` line, and the self-test lines from step 7.
+- For step 16, whether the robot drove the same. For step 17, the seconds you wrote down.
 - What step 1 found.
 - The source of the OpModes you ran.
 - One line per run on what you did and when, for example "init, waited 3 s, held right trigger,
@@ -537,6 +551,9 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 - The cost on the hub's CPU. The desktop benchmark is in `bench/results.txt`. The self-test
   measures one record on the hub. Other hub numbers are unknown.
 - The cost per loop on the hub for `addData` with a format or an object.
+- A Trace keeps everything up to about a second before a power loss. Step 17 checks this.
+- The writer thread at nice 5 keeps up on a busy hub. Nice 10 and above would also put it in
+  Android's background cgroup, which is why the Tracer stays below that.
 - The hardware map copy reads two of the SDK's own fields by reflection, to keep the configured
   order of devices. Android allows this for SDK classes, which ship inside the app. If it fails,
   logcat shows `not tracing this run` and a failed stop line, and the OpMode runs untraced.

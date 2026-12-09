@@ -350,7 +350,8 @@ WSwap(r) ==
     /\ UNCHANGED <<sdkVars, accepting, dropped, lockHeld, accepted, stopRequested, stopping,
                    processed, wFailed, chosen, files, highClaimed, stopLines, teamLeft, padLeft>>
 
-(* drain(): process() each row, out.flush(). Disk work, outside the lock. *)
+(* drain(): process() each row, then out.flush(), or out.sync() at most once a *)
+(* second. Disk work, outside the lock.                                       *)
 WProcess(r) ==
     /\ wpc[r] = "process"
     /\ \/ /\ processed' = [processed EXCEPT ![r] = @ \cup Range(inflight[r])]
@@ -361,7 +362,7 @@ WProcess(r) ==
        \/ Fail(r, "drain")
     /\ UNCHANGED <<sdkVars, stopLines, teamLeft, padLeft>>
 
-(* finish(): summary, #end, close, then the "stop run=" line. *)
+(* finish(): summary, #end, sync, close, then the "stop run=" line. *)
 WFinish(r) ==
     /\ wpc[r] = "finish"
     /\ \/ /\ stopLines' = [stopLines EXCEPT ![r] = @ + 1]

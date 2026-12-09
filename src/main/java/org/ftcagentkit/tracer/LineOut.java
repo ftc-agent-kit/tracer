@@ -1,5 +1,6 @@
 package org.ftcagentkit.tracer;
 
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 
@@ -122,6 +123,15 @@ final class LineOut {
     void flush() throws IOException {
         flushPending();
         out.flush();
+    }
+
+    /**
+     * Flushes, then has the OS put the file on storage. A flush alone leaves the bytes in memory,
+     * where a brownout or a pulled battery loses them.
+     */
+    void sync() throws IOException {
+        flush();
+        if (out instanceof FileOutputStream) ((FileOutputStream) out).getFD().sync();
     }
 
     void close() throws IOException {

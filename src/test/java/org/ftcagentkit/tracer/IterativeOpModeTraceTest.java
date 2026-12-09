@@ -169,8 +169,9 @@ public class IterativeOpModeTraceTest {
         assertTrue(logcat.get(2), logcat.get(2).matches(
                 "stop run=1 file=" + java.util.regex.Pattern.quote(file)
                         + " entries=" + t.entries.size() + " bytes=" + t.file.length()
-                        + " dropped=0 truncated=false opmode=Test OpMode"));
+                        + " dropped=0 truncated=false syncMaxMs=\\d+ opmode=Test OpMode"));
         assertTrue(t.file.getName().matches("00001-Test_OpMode-\\d{8}-\\d{6}\\.txt"));
+        assertEquals(Integer.valueOf(TraceWriter.WRITER_NICE), android.os.Process.PRIORITIES.get("Tracer-writer"));
     }
 
     @Test public void theFileCanBeFollowedWhileTheRunIsLive() throws Exception {

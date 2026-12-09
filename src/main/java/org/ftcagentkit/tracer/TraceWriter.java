@@ -2,6 +2,7 @@ package org.ftcagentkit.tracer;
 
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.SyncFailedException;
 import java.text.SimpleDateFormat;
 import java.util.Arrays;
 import java.util.Date;
@@ -20,6 +21,14 @@ final class TraceWriter implements Runnable {
     static final int FORMAT_VERSION = 2;
     static final long TICK_MS = 20;
     static final int TICKS_PER_DRAIN = 5;
+    /** A power cut loses at most about this much of the Trace. */
+    static final long SYNC_EVERY_MS = 1000;
+    /**
+     * Below the OpMode thread's 0, so file work never takes a core from it. Not
+     * THREAD_PRIORITY_BACKGROUND (10): from 10 up, Android also moves the thread into its background
+     * cgroup, where a busy hub can starve the writer until the batch overflows.
+     */
+    static final int WRITER_NICE = 5;
     /** Room kept under the per-run limit for the truncation marker. */
     private static final int MARKER_ROOM = 256;
 
@@ -52,6 +61,9 @@ final class TraceWriter implements Runnable {
     private long entries;
     private long dropped;
     private boolean truncated;
+    private long lastSyncNs;
+    private long syncMaxNs = -1;
+    private boolean syncFailed;
     private long loopCount;
     private double loopSum;
     private double loopMin = Double.POSITIVE_INFINITY;
@@ -89,6 +101,11 @@ final class TraceWriter implements Runnable {
 
     @Override public void run() {
         try {
+            android.os.Process.setThreadPriority(WRITER_NICE);
+        } catch (Throwable ignored) {
+            // The writer then runs at the default priority, as before.
+        }
+        try {
             open();
             int tick = 0;
             while (true) {
@@ -96,7 +113,9 @@ final class TraceWriter implements Runnable {
                 if (gamepads != null) gamepads.sample();
                 if (stopping || ++tick % TICKS_PER_DRAIN == 0) {
                     drain();
-                    out.flush();
+                    if (stopping) out.flush();
+                    else if (System.nanoTime() - lastSyncNs >= SYNC_EVERY_MS * 1_000_000L) sync();
+                    else out.flush();
                 }
                 if (stopping) break;
                 try {
@@ -172,6 +191,24 @@ final class TraceWriter implements Runnable {
         }
         out.flush();
         log.info("init run=" + o.run + " file=" + o.file + " mode=" + header.mode + " opmode=" + header.opModeName);
+    }
+
+    /** A storage that cannot sync still gets every byte written; the Trace only loses its power-cut guard. */
+    private void sync() throws IOException {
+        if (syncFailed) {
+            out.flush();
+            return;
+        }
+        long start = System.nanoTime();
+        try {
+            out.sync();
+        } catch (SyncFailedException e) {
+            syncFailed = true;
+            log.warn("cannot sync run=" + opened.run + "; the Trace is written but a power cut can lose its end", e);
+            return;
+        }
+        lastSyncNs = System.nanoTime();
+        syncMaxNs = Math.max(syncMaxNs, lastSyncNs - start);
     }
 
     private void drain() throws IOException {
@@ -311,10 +348,13 @@ final class TraceWriter implements Runnable {
         out.endLine();
         long bytes = out.written();
         out.text("#end").tab().millis((System.nanoTime() - recorder.t0) / 1000).tab().integer(entries).tab().integer(bytes).endLine();
+        sync();
         out.close();
         TraceFiles.Opened o = opened;
         log.info("stop run=" + o.run + " file=" + o.file + " entries=" + entries + " bytes=" + out.written()
-                + " dropped=" + dropped + " truncated=" + truncated + " opmode=" + header.opModeName);
+                + " dropped=" + dropped + " truncated=" + truncated
+                + " syncMaxMs=" + (syncMaxNs < 0 ? "?" : String.valueOf((syncMaxNs + 999_999) / 1_000_000))
+                + " opmode=" + header.opModeName);
     }
 
     private void writeValue(byte kind, long bits, String text) {
