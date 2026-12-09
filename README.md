@@ -10,24 +10,18 @@ The Tracer is released under the MIT License. See [`LICENSE`](LICENSE).
 
 ## Install
 
-The library is not published yet. The repository will be `github.com/ftc-agent-kit/tracer`, and
-JitPack builds it from a tag. The tag below is `v0.1.0`.
-
-In `build.dependencies.gradle` of the Team Repo, add the JitPack repository and one line.
+The library is published to Maven Central as `io.github.ftc-agent-kit:tracer`. In
+`build.dependencies.gradle` of the Team Repo, add one line. The FTC template already lists
+`mavenCentral()` in its repositories.
 
 ```groovy
-repositories {
-    maven { url = 'https://jitpack.io' }
-}
-
 dependencies {
-    implementation 'com.github.ftc-agent-kit:tracer:v0.1.0'
+    implementation 'io.github.ftc-agent-kit:tracer:0.1.0'
 }
 ```
 
-Not proven: this line has not resolved yet. It is unproven until JitPack has built the first tag.
-The build sets group `com.github.ftc-agent-kit` and artifact `tracer`, and on JitPack it takes the
-version from the tag.
+Not proven: this line has not resolved yet. It resolves after the `io.github.ftc-agent-kit`
+namespace is verified on the Central Portal and `./gradlew deployCentralPortal` has run once.
 
 That is the whole install. The Robot Controller finds the Tracer through the SDK's
 `@OnCreateEventLoop` hook, the same way FTC Dashboard attaches itself.
@@ -191,7 +185,18 @@ restarts, a number is not used again, even if its file was deleted. In the OpMod
 than `A-Z`, `a-z`, `0-9` and `_` becomes `_`, and the name is cut to 40 characters. The time is the
 hub's clock when init was pressed.
 
-Get the files with `adb pull /sdcard/FIRST/tracer/`.
+Get the files with `adb pull /sdcard/FIRST/tracer/`, or in a browser, as below.
+
+### Download in a browser
+
+With a laptop on the robot's Wi-Fi, open `http://192.168.43.1:8080/tracer`. That is the Control
+Hub's address. The page lists the Traces, newest first, with the run, the OpMode, the size and
+whether the Trace has its `#end` line. A Trace without it is still being written, or its run was
+cut off. Click a run to open its Trace as text, then save it.
+
+The page only reads. It serves files whose names have the Tracer's own shape from
+`/sdcard/FIRST/tracer/` and nothing else. It sends a file when you ask for it and never streams a
+run while it is going. Use it in the pits, not during a match.
 
 On a hub, the `file=` path in logcat may read `/storage/emulated/0/FIRST/tracer/...`. That is the
 same folder as `/sdcard/FIRST/tracer/`. The SDK builds the path from Android's external storage
@@ -496,19 +501,20 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
     the robot's battery. Write down how many seconds after start you unplugged it. Plug the
     battery back in and wait for the Robot Controller app.
 18. Stop the live capture from step 5 with Ctrl+C.
-19. Run `adb pull /sdcard/FIRST/tracer/`.
+19. Run `adb pull /sdcard/FIRST/tracer/`. Then connect a laptop to the robot's Wi-Fi, open
+    `http://192.168.43.1:8080/tracer` and save the newest Trace from there as `web-trace.txt`.
 20. To take the Tracer out, first remove every `Tracer.` call and every
     `import org.ftcagentkit.tracer.Tracer;` from the Team Repo, such as the `Tracer.loopStart();`
     line from step 13. The build fails while any is left. Then delete the
     `implementation files('libs/tracer-0.1.0.jar')` line from `TeamCode/build.gradle` and delete
-    `TeamCode/libs/tracer-0.1.0.jar`. If you installed it from JitPack, delete the
-    `implementation 'com.github.ftc-agent-kit:tracer:...'` line instead. Then reinstall the Robot
+    `TeamCode/libs/tracer-0.1.0.jar`. If you installed it from Maven Central, delete the
+    `implementation 'io.github.ftc-agent-kit:tracer:...'` line instead. Then reinstall the Robot
     Controller app. After the app starts, logcat has no `attached` line. The Trace files stay in
     `/sdcard/FIRST/tracer/` until you delete them.
 
 ### What to send back
 
-- The pulled `tracer` folder.
+- The pulled `tracer` folder and `web-trace.txt` from step 19.
 - `tracer-live.txt`, the six `logcat-*.txt` files (`logcat-0.txt` to `logcat-5.txt`) and the
   output of step 15.
 - Whether step 7 found the `attached` line, and the self-test lines from step 7.
@@ -554,6 +560,9 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 - A Trace keeps everything up to about a second before a power loss. Step 17 checks this.
 - The writer thread at nice 5 keeps up on a busy hub. Nice 10 and above would also put it in
   Android's background cgroup, which is why the Tracer stays below that.
+- The SDK serves `/tracer` from a library jar. Its registration method has the shape SDK 12.0.0's
+  scan accepts for `@WebHandlerRegistrar`, the annotation FTC Dashboard also uses. Step 19 checks
+  this.
 - The hardware map copy reads two of the SDK's own fields by reflection, to keep the configured
   order of devices. Android allows this for SDK classes, which ship inside the app. If it fails,
   logcat shows `not tracing this run` and a failed stop line, and the OpMode runs untraced.
@@ -566,7 +575,13 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 ./gradlew build -PftcSdk=11.0.0     # the same against SDK 11.0.0
 ./gradlew bench                     # desktop benchmark, writes bench/results.txt
 ./gradlew sampleTrace               # writes samples/sample-trace.txt and samples/sample-logcat.txt
+./gradlew deployLocal               # writes the unsigned release to ~/.m2, to check the POM
+./gradlew deployCentralPortal       # signs and uploads the release to Maven Central
 ```
+
+`deployCentralPortal` reads `MVN_GPG_KEY`, `MVN_GPG_PASSWORD`, `SONATYPE_USERNAME` and
+`SONATYPE_PASSWORD` from environment variables, Gradle properties or `local.properties`. Other
+tasks never read them. Raise `version` in `build.gradle` before each release.
 
 The build needs JDK 17 and downloads the FTC SDK AARs from Maven Central. The tests use FTC
 Dashboard's real `MultipleTelemetry` from `maven.brott.dev`. Test-only stand-ins for a few Android

@@ -3,12 +3,9 @@ package org.ftcagentkit.tracer;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.RandomAccessFile;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
 
 /**
  * Measures, on the hub itself, the facts the Tracer's README could only claim from a desktop:
@@ -53,26 +50,12 @@ final class SelfTest {
             problem = e.toString();
         }
 
-        int traces = 0;
+        List<TraceFiles.Existing> stored = TraceFiles.existing(dir);
         long traceBytes = 0;
-        int newestRun = -1;
-        File newest = null;
-        File[] files = dir.listFiles();
-        if (files != null) {
-            for (File f : files) {
-                Matcher m = TraceFiles.TRACE_NAME.matcher(f.getName());
-                if (!f.isFile() || !m.matches()) continue;
-                traces++;
-                traceBytes += f.length();
-                int run = parseRun(m.group(1));
-                if (run > newestRun) {
-                    newestRun = run;
-                    newest = f;
-                }
-            }
-        }
-        return new SelfTest(problem, syncMs, dir.getUsableSpace(), traces, traceBytes,
-                newest == null ? null : newest.getName(), newest != null && endsWithEndLine(newest), recordNanos());
+        for (TraceFiles.Existing t : stored) traceBytes += t.bytes;
+        File newest = stored.isEmpty() ? null : stored.get(stored.size() - 1).file;
+        return new SelfTest(problem, syncMs, dir.getUsableSpace(), stored.size(), traceBytes,
+                newest == null ? null : newest.getName(), newest != null && TraceFiles.complete(newest), recordNanos());
     }
 
     List<String> lines() {
@@ -122,28 +105,5 @@ final class SelfTest {
             if (burst > 0) total += elapsed;
         }
         return total / (double) (BURSTS * CALLS_PER_BURST);
-    }
-
-    private static int parseRun(String digits) {
-        try {
-            return Integer.parseInt(digits);
-        } catch (NumberFormatException e) {
-            return -1;
-        }
-    }
-
-    private static boolean endsWithEndLine(File f) {
-        try (RandomAccessFile in = new RandomAccessFile(f, "r")) {
-            long length = in.length();
-            int n = (int) Math.min(length, 256);
-            byte[] tail = new byte[n];
-            in.seek(length - n);
-            in.readFully(tail);
-            String text = new String(tail, StandardCharsets.UTF_8);
-            int lastLine = text.lastIndexOf('\n', text.length() - 2);
-            return text.endsWith("\n") && text.startsWith("#end\t", lastLine + 1);
-        } catch (IOException e) {
-            return false;
-        }
     }
 }

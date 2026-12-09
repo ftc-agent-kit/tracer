@@ -2,6 +2,8 @@ package org.ftcagentkit.tracer;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -64,7 +66,7 @@ final class TraceFiles {
             if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
                 throw new IllegalStateException("cannot create " + dir);
             }
-            List<Existing> traces = existing();
+            List<Existing> traces = existing(dir);
             int newestOnDisk = traces.isEmpty() ? 0 : traces.get(traces.size() - 1).run;
             Integer claimed = HIGHEST_CLAIMED.get(dir.getAbsolutePath());
             int run = Math.max(newestOnDisk, claimed == null ? 0 : claimed) + 1;
@@ -97,7 +99,8 @@ final class TraceFiles {
         return s.isEmpty() ? "_" : s;
     }
 
-    private List<Existing> existing() {
+    /** The Trace files in {@code dir}, the oldest run first. */
+    static List<Existing> existing(File dir) {
         List<Existing> out = new ArrayList<>();
         File[] files = dir.listFiles();
         if (files == null) return out;
@@ -115,7 +118,23 @@ final class TraceFiles {
         return out;
     }
 
-    private static final class Existing {
+    /** True when the file's last line is its {@code #end} line, so its run finished writing it. */
+    static boolean complete(File f) {
+        try (RandomAccessFile in = new RandomAccessFile(f, "r")) {
+            long length = in.length();
+            int n = (int) Math.min(length, 256);
+            byte[] tail = new byte[n];
+            in.seek(length - n);
+            in.readFully(tail);
+            String text = new String(tail, StandardCharsets.UTF_8);
+            int lastLine = text.lastIndexOf('\n', text.length() - 2);
+            return text.endsWith("\n") && text.startsWith("#end\t", lastLine + 1);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    static final class Existing {
         final int run;
         final File file;
         final long bytes;

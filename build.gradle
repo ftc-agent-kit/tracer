@@ -1,12 +1,10 @@
 plugins {
     id 'java-library'
-    id 'maven-publish'
+    id 'io.deepmedia.tools.deployer' version '0.18.0'
 }
 
-// JitPack serves a single-module build of github.com/ftc-agent-kit/tracer as
-// com.github.ftc-agent-kit:tracer:<tag>, and sets JITPACK=true and VERSION=<tag> for the build.
-group = 'com.github.ftc-agent-kit'
-version = System.getenv('JITPACK') == 'true' && System.getenv('VERSION') ? System.getenv('VERSION') : '0.1.0'
+group = 'io.github.ftc-agent-kit'
+version = '0.1.0'
 
 // Compile against the FTC SDK the team runs. 12.0.0 is the target; -PftcSdk=11.0.0 checks the older one.
 def ftcSdk = findProperty('ftcSdk') ?: '12.0.0'
@@ -71,6 +69,11 @@ dependencies {
 
 java {
     withSourcesJar()
+    withJavadocJar()
+}
+
+tasks.named('javadoc') {
+    options.addStringOption('Xdoclint:none', '-quiet')
 }
 
 tasks.withType(JavaCompile).configureEach {
@@ -107,19 +110,37 @@ tasks.register('sampleTrace', JavaExec) {
     args file('samples').absolutePath
 }
 
-publishing {
-    publications {
-        release(MavenPublication) {
-            from components.java
-            artifactId = 'tracer'
-            pom {
-                licenses {
-                    license {
-                        name = 'MIT License'
-                        url = 'https://opensource.org/licenses/MIT'
-                    }
-                }
-            }
+// ./gradlew deployCentralPortal signs the jars and uploads them to Maven Central. The four secrets
+// come from environment variables, Gradle properties or local.properties of the same names.
+// ./gradlew deployLocal writes the same artifacts, unsigned, to ~/.m2.
+deployer {
+    projectInfo {
+        it.name.set('FTC Tracer')
+        it.description.set('Records each FTC OpMode run into a text Trace on the Robot Controller')
+        it.url.set('https://github.com/ftc-agent-kit/tracer')
+        it.scm.fromGithub('ftc-agent-kit', 'tracer')
+        it.license(it.MIT)
+        it.developer { d ->
+            d.name.set('FTC Agent Kit')
+            d.url.set('https://github.com/ftc-agent-kit')
         }
     }
+
+    content {
+        it.component { c -> c.fromJava() }
+    }
+
+    // The deployer reads and checks the key while configuring, so only a Central deploy declares
+    // the Central spec: a build or test never needs the secrets.
+    if (gradle.startParameter.taskNames.any { it.contains('CentralPortal') }) {
+        centralPortalSpec('centralPortal') {
+            it.signing.key.set(it.signing.secret('MVN_GPG_KEY'))
+            it.signing.password.set(it.signing.secret('MVN_GPG_PASSWORD'))
+            it.auth.user.set(it.auth.secret('SONATYPE_USERNAME'))
+            it.auth.password.set(it.auth.secret('SONATYPE_PASSWORD'))
+            it.allowMavenCentralSync.set(true)
+        }
+    }
+
+    localSpec('local') {}
 }
