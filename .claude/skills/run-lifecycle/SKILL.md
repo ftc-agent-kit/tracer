@@ -90,7 +90,7 @@ No finding is open. The two below were found by this model and fixed. Each check
 
 ## Coverage record
 
-Sync commit: `dd7d25a` (2026-12-09). The model was last confirmed against this commit. `check.sh` reads this line and the file paths in the table below.
+Sync commit: `47ece26` (2026-12-09). The model was last confirmed against this commit. `check.sh` reads this line and the file paths in the table below.
 
 | File | Functions and lines covered | Model actions | Checks |
 |---|---|---|---|
