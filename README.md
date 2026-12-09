@@ -16,24 +16,21 @@ The library is published to Maven Central as `io.github.ftc-agent-kit:tracer`. I
 
 ```groovy
 dependencies {
-    implementation 'io.github.ftc-agent-kit:tracer:0.1.0'
+    implementation 'io.github.ftc-agent-kit:tracer:0.2.0'
 }
 ```
-
-Not proven: this line has not resolved yet. The `io.github.ftc-agent-kit` namespace is verified,
-and 0.1.0 has passed the Central Portal's checks. It resolves once 0.1.0 is released.
 
 That is the whole install. The Robot Controller finds the Tracer through the SDK's
 `@OnCreateEventLoop` hook, the same way FTC Dashboard attaches itself.
 
-Until it is published, build the jar here and copy it into the Team Repo.
+To use a build from this repo instead, build the jar here and copy it into the Team Repo.
 
 ```sh
 ./gradlew jar
-cp build/libs/tracer-0.1.0.jar <TeamRepo>/TeamCode/libs/
+cp build/libs/tracer-0.2.0.jar <TeamRepo>/TeamCode/libs/
 ```
 
-Then use `implementation files('libs/tracer-0.1.0.jar')` in `TeamCode/build.gradle`.
+Then use `implementation files('libs/tracer-0.2.0.jar')` in `TeamCode/build.gradle`.
 
 To turn the Tracer down or off without a rebuild, see [Modes](#modes). To take it out, follow
 step 20 in [For the first robot run](#steps).
@@ -458,8 +455,8 @@ the two sets of results apart, and name the SDK version on each. Only SDK 12.0.0
 1. Check that the Team Repo has no other copy of a Tracer hook. Search it for `TracerHook` and
    `org.ftcagentkit.tracer`. Remove any copy that is not the jar from step 2, such as a source
    file from an earlier prototype. Two hooks would each record every run.
-2. Build the jar here with `./gradlew jar`. Copy `build/libs/tracer-0.1.0.jar` into
-   `TeamCode/libs/` of the Team Repo. Add `implementation files('libs/tracer-0.1.0.jar')` to
+2. Build the jar here with `./gradlew jar`. Copy `build/libs/tracer-0.2.0.jar` into
+   `TeamCode/libs/` of the Team Repo. Add `implementation files('libs/tracer-0.2.0.jar')` to
    `TeamCode/build.gradle`. Change no OpMode.
 3. Install the Robot Controller app from Android Studio as usual. Connect over adb.
 4. Before any run, put the robot on blocks so that its wheels are off the ground and every
@@ -512,8 +509,8 @@ the two sets of results apart, and name the SDK version on each. Only SDK 12.0.0
 20. To take the Tracer out, first remove every `Tracer.` call and every
     `import org.ftcagentkit.tracer.Tracer;` from the Team Repo, such as the `Tracer.loopStart();`
     line from step 13. The build fails while any is left. Then delete the
-    `implementation files('libs/tracer-0.1.0.jar')` line from `TeamCode/build.gradle` and delete
-    `TeamCode/libs/tracer-0.1.0.jar`. If you installed it from Maven Central, delete the
+    `implementation files('libs/tracer-0.2.0.jar')` line from `TeamCode/build.gradle` and delete
+    `TeamCode/libs/tracer-0.2.0.jar`. If you installed it from Maven Central, delete the
     `implementation 'io.github.ftc-agent-kit:tracer:...'` line instead. Then reinstall the Robot
     Controller app. After the app starts, logcat has no `attached` line. The Trace files stay in
     `/sdcard/FIRST/tracer/` until you delete them.

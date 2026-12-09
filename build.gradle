@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'io.github.ftc-agent-kit'
-version = '0.1.0'
+version = '0.2.0'
 
 // Compile against the FTC SDK the team runs. 12.0.0 is the target; -PftcSdk=11.0.0 checks the older one.
 def ftcSdk = findProperty('ftcSdk') ?: '12.0.0'
