@@ -41,7 +41,8 @@ final class Run {
      * Builds every piece first and only then assigns the OpMode's fields, so a failure while
      * building leaves the OpMode exactly as the SDK set it up.
      */
-    static Run begin(OpMode opMode, String opModeName, TraceFiles files, int batchCapacity, int maxNames, LogSink log)
+    static Run begin(OpMode opMode, String opModeName, TracerMode mode, TraceFiles files, int batchCapacity,
+                     int maxNames, LogSink log)
             throws Exception {
         Telemetry tel = opMode.telemetry;
         Telemetry innerTelemetry = tel instanceof TracingTelemetry ? ((TracingTelemetry) tel).inner : tel;
@@ -50,15 +51,17 @@ final class Run {
 
         Recorder recorder = new Recorder(batchCapacity, maxNames);
         boolean linear = opMode instanceof LinearOpMode;
-        LoopClock loop = new LoopClock(recorder, !linear);
-        TracingHardwareMap tracingMap = originalMap == null ? null : new TracingHardwareMap(originalMap, recorder, log);
-        TracingTelemetry tracingTelemetry = innerTelemetry == null ? null
+        boolean wrap = mode.wrapsOpMode();
+        // OpMode.time is read from telemetry.update(), so without the wrapper an OpMode has no loop signal.
+        LoopClock loop = new LoopClock(recorder, wrap && !linear && innerTelemetry != null);
+        TracingHardwareMap tracingMap = !wrap || originalMap == null ? null : new TracingHardwareMap(originalMap, recorder, log);
+        TracingTelemetry tracingTelemetry = !wrap || innerTelemetry == null ? null
                 : new TracingTelemetry(innerTelemetry, recorder, loop, linear ? null : opMode);
 
         List<RunHeader.Device> devices = tracingMap == null ? new ArrayList<>() : new ArrayList<>(tracingMap.devices());
         Collections.sort(devices, (a, b) -> a.name.compareTo(b.name));
         RunHeader header = new RunHeader(opModeName, opMode.getClass().getName(),
-                linear ? "LinearOpMode" : "OpMode", System.currentTimeMillis(), devices);
+                linear ? "LinearOpMode" : "OpMode", mode, System.currentTimeMillis(), devices);
         TraceWriter writer = new TraceWriter(recorder, batchCapacity, files, header,
                 new GamepadSampler(opMode, recorder), loop, log);
 

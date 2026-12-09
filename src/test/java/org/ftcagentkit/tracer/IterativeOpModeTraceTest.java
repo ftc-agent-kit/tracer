@@ -100,7 +100,8 @@ public class IterativeOpModeTraceTest {
         int loops = op.loops.get();
         TraceFile t = h.trace();
 
-        assertEquals("1", t.headerValue("#tracer"));
+        assertEquals("2", t.headerValue("#tracer"));
+        assertEquals("FULL", t.headerValue("#mode"));
         assertEquals("1", t.headerValue("#run"));
         assertEquals("Test OpMode", t.headerValue("#opmode"));
         assertEquals("OpMode", t.headerValue("#opmodeKind"));
@@ -163,7 +164,7 @@ public class IterativeOpModeTraceTest {
         List<String> logcat = android.util.Log.tracerLines();
         assertEquals(3, logcat.size());
         String file = t.file.getPath();
-        assertEquals("init run=1 file=" + file + " opmode=Test OpMode", logcat.get(0));
+        assertEquals("init run=1 file=" + file + " mode=FULL opmode=Test OpMode", logcat.get(0));
         assertEquals("start run=1 file=" + file + " opmode=Test OpMode", logcat.get(1));
         assertTrue(logcat.get(2), logcat.get(2).matches(
                 "stop run=1 file=" + java.util.regex.Pattern.quote(file)

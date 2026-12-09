@@ -29,13 +29,25 @@ public final class TracerHook {
     public static void attach(Context context, FtcEventLoop eventLoop) {
         try {
             OpModeManagerImpl m = eventLoop.getOpModeManager();
-            attach(m, m::getActiveOpModeName, new File(AppUtil.FIRST_FOLDER, "tracer"), LogSink.LOGCAT);
+            attach(m, m::getActiveOpModeName, folder(), LogSink.LOGCAT);
         } catch (Throwable t) {
             try {
                 LogSink.LOGCAT.warn("not attached", t);
             } catch (Throwable ignored) {
                 // Nothing is left to report to.
             }
+        }
+    }
+
+    /** The Trace folder on the hub, {@code /sdcard/FIRST/tracer}. */
+    static File folder() {
+        return new File(AppUtil.FIRST_FOLDER, "tracer");
+    }
+
+    /** Whether a Robot Controller event loop has attached the Tracer since the app started. */
+    static boolean attached() {
+        synchronized (LOCK) {
+            return session != null;
         }
     }
 

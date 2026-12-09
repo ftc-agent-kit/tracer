@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
  * change-only filter (the last value written for each name) and the per-second call counts.
  */
 final class TraceWriter implements Runnable {
-    static final int FORMAT_VERSION = 1;
+    static final int FORMAT_VERSION = 2;
     static final long TICK_MS = 20;
     static final int TICKS_PER_DRAIN = 5;
     /** Room kept under the per-run limit for the truncation marker. */
@@ -160,6 +160,7 @@ final class TraceWriter implements Runnable {
         out.text("#opmode").tab().text(header.opModeName).endLine();
         out.text("#opmodeClass").tab().text(header.opModeClass).endLine();
         out.text("#opmodeKind").tab().text(header.opModeKind).endLine();
+        out.text("#mode").tab().text(header.mode.name()).endLine();
         out.text("#hubTime").tab()
                 .text(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS Z", Locale.US).format(new Date(header.wallMillis)))
                 .endLine();
@@ -170,7 +171,7 @@ final class TraceWriter implements Runnable {
                     .text(d.recorded ? "recorded" : "not recorded").endLine();
         }
         out.flush();
-        log.info("init run=" + o.run + " file=" + o.file + " opmode=" + header.opModeName);
+        log.info("init run=" + o.run + " file=" + o.file + " mode=" + header.mode + " opmode=" + header.opModeName);
     }
 
     private void drain() throws IOException {

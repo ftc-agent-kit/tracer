@@ -23,7 +23,7 @@ final class TraceFiles {
     static final long DEFAULT_RUN_LIMIT = 64L << 20;
     static final long DEFAULT_TOTAL_LIMIT = 512L << 20;
 
-    private static final Pattern TRACE_NAME = Pattern.compile("(\\d{5,})-.*\\.txt");
+    static final Pattern TRACE_NAME = Pattern.compile("(\\d{5,})-.*\\.txt");
 
     final File dir;
     final long runLimit;

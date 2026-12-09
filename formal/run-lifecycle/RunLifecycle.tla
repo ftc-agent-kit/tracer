@@ -154,7 +154,9 @@ SessionClose ==
                    recVars, wVars, stopLines, teamLeft, padLeft>>
 
 (* Run.begin: records init, writer.start(), then Run.current = run. It throws only *)
-(* before writer.start(); then Session logs "not tracing this run".               *)
+(* before writer.start(); then Session logs "not tracing this run". The mode OFF  *)
+(* takes the same branch without calling Run.begin: Session keeps the OpMode in   *)
+(* untraced and owes it one stop line, so one branch models both.                 *)
 RunBegin ==
     LET r == sdkRun IN
     /\ sdkPhase = "preinit"
@@ -172,8 +174,8 @@ RunBegin ==
        \/ /\ "Run.begin" \in FailAt
           /\ sessionRun' = 0
           /\ untraced' = r
-          /\ step' = "Run.begin(" \o ToString(r) \o ") throws; run " \o ToString(r)
-                     \o " is untraced"
+          /\ step' = "Run.begin(" \o ToString(r) \o ") throws, or the mode is OFF; run "
+                     \o ToString(r) \o " is untraced"
           /\ UNCHANGED <<current, recVars, wpc>>
     /\ UNCHANGED <<sdkRun, stopPc, stopIssued, stopRequested, stopping, inflight,
                    processed, wDropped, wFailed, chosen, files, highClaimed, stopLines, teamLeft, padLeft>>

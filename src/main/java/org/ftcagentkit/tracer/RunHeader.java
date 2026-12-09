@@ -7,13 +7,16 @@ final class RunHeader {
     final String opModeName;
     final String opModeClass;
     final String opModeKind;
+    final TracerMode mode;
     final long wallMillis;
     final List<Device> devices;
 
-    RunHeader(String opModeName, String opModeClass, String opModeKind, long wallMillis, List<Device> devices) {
+    RunHeader(String opModeName, String opModeClass, String opModeKind, TracerMode mode, long wallMillis,
+              List<Device> devices) {
         this.opModeName = opModeName;
         this.opModeClass = opModeClass;
         this.opModeKind = opModeKind;
+        this.mode = mode;
         this.wallMillis = wallMillis;
         this.devices = devices;
     }

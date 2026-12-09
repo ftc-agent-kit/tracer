@@ -3,7 +3,7 @@
 The Tracer records one OpMode run into one Trace file on the Robot Controller. An agent reads the
 file over adb. You add one Gradle dependency. You do not edit any OpMode.
 
-It targets FTC SDK 12.0.0 and also builds against 11.0.0. The library is Java 8 bytecode with no
+It targets FTC SDK 12.0.0 and also builds against 11.1.0 and 11.0.0. The library is Java 8 bytecode with no
 dependencies of its own.
 
 The Tracer is released under the MIT License. See [`LICENSE`](LICENSE).
@@ -41,7 +41,8 @@ cp build/libs/tracer-0.1.0.jar <TeamRepo>/TeamCode/libs/
 
 Then use `implementation files('libs/tracer-0.1.0.jar')` in `TeamCode/build.gradle`.
 
-To take the Tracer out, follow step 18 in [For the first robot run](#steps).
+To turn the Tracer down or off without a rebuild, see [Modes](#modes). To take it out, follow
+step 18 in [For the first robot run](#steps).
 
 ## The two calls you may add
 
@@ -133,6 +134,45 @@ about 35 minutes. A match is far below that.
 If the run is cut off without a stop, for example by a power loss, the file ends at the last
 write. Writes happen every 100 ms.
 
+## Modes
+
+The file `/sdcard/FIRST/tracer/mode` sets how much of each run the Tracer records. The Tracer reads
+it at every init, so a change applies from the next init.
+
+| Mode | What is recorded | What the OpMode gets |
+|---|---|---|
+| `FULL` | Everything in [What is recorded](#what-is-recorded) | The Tracer's `hardwareMap` and `telemetry` |
+| `LOG_ONLY` | Lifecycle, gamepads, `Tracer.log` and `Tracer.loopStart` | The SDK's own `hardwareMap` and `telemetry` |
+| `OFF` | Nothing. No Trace file is made | The SDK's own `hardwareMap` and `telemetry` |
+
+With no file, the mode is `FULL`. A file that cannot be read, or that names no mode, also means
+`FULL`, and logcat gets a warning. The file holds the mode's name, in any case.
+
+`LOG_ONLY` is for a robot where you suspect the Tracer's copies change behavior. The OpMode then
+runs on the SDK's objects alone. A `LOG_ONLY` Trace has no `#device` lines and no `dev:` or `tel:`
+entries. An iterative OpMode's loop time comes from its `telemetry.update()` calls, so in
+`LOG_ONLY` it has a loop time only if it calls `Tracer.loopStart()`.
+
+Set the mode from the Driver Station with the TeleOp **Tracer: Settings and Self-Test**, in the
+group `Tracer`. Press init. Dpad up records more, dpad down records less, and each press saves the
+mode. Press X to run the self-test, which shows on the Driver Station:
+
+- whether the Tracer is attached,
+- whether the folder can be written, and how long a forced write to storage took,
+- the free space, and the number and size of the Traces,
+- the newest Trace, and whether it ends with `#end`,
+- what one record costs on the hub's CPU.
+
+Or set it over adb:
+
+```sh
+adb shell 'echo LOG_ONLY > /sdcard/FIRST/tracer/mode'
+adb shell rm /sdcard/FIRST/tracer/mode    # back to FULL
+```
+
+The Tracer never records the SDK's idle OpMode, manual control from the REV Hardware Client, or
+its own settings OpMode, in any mode. They make no Trace and no logcat lines.
+
 ## Files on the hub
 
 Traces live in `/sdcard/FIRST/tracer/`. One file per run.
@@ -174,7 +214,7 @@ After `adb logcat -c`, the `attached` line is gone until the next Restart Robot.
 A run that is recorded gives three info lines.
 
 ```
-init run=<n> file=<path> opmode=<name>
+init run=<n> file=<path> mode=<FULL|LOG_ONLY> opmode=<name>
 start run=<n> file=<path> opmode=<name>
 stop run=<n> file=<path> entries=<n> bytes=<n> dropped=<n> truncated=<true|false> opmode=<name>
 ```
@@ -196,6 +236,15 @@ written. The failed stop line still comes only after the OpMode stops. If the Tr
 that the OpMode stopped, the line comes at the next init or at Restart Robot. `run` and `file` are `?`
 when no file was named. Otherwise the file holds what was written before the failure and has no
 `#end`. The OpMode runs as it would without the Tracer either way.
+
+A run in mode `OFF` gives an info line at init and a stop line after the OpMode stops. It has no
+file. Like the failed stop line, its stop line comes at the next init or at Restart Robot if the
+Tracer never hears that the OpMode stopped.
+
+```
+off opmode=<name>
+stop run=? file=? off=true opmode=<name>
+```
 
 To wait for the end of a run, clear the buffer before init, then wait for the stop line. It matches
 both the complete and the failed stop line.
@@ -232,11 +281,12 @@ Lines that start with `#` are header, count, marker or summary lines. Every othe
 The header comes first, in this order.
 
 ```
-#tracer	1
+#tracer	2
 #run	<run number>
 #opmode	<OpMode name as the Driver Station shows it>
 #opmodeClass	<fully qualified class name>
 #opmodeKind	OpMode | LinearOpMode
+#mode	FULL | LOG_ONLY
 #hubTime	<yyyy-MM-dd HH:mm:ss.SSS Z, the hub clock at init>
 #limits	<per-run limit in bytes>	<total limit in bytes>
 #columns	ms	name	value
@@ -244,7 +294,7 @@ The header comes first, in this order.
 ```
 
 There is one `#device` line per configured device name, sorted by name. `#tracer` is the format
-version. It changes when this grammar changes.
+version. It changes when this grammar changes. Version 2 added `#mode`.
 
 ### Entries
 
@@ -330,7 +380,7 @@ A sample is in [`samples/sample-trace.txt`](samples/sample-trace.txt), with its 
 
 ## What the Tracer does to your robot
 
-The Tracer replaces `hardwareMap` and `telemetry` on the OpMode before `init()` runs, and puts them
+In mode `FULL`, the Tracer replaces `hardwareMap` and `telemetry` on the OpMode before `init()` runs, and puts them
 back after stop. The new `hardwareMap` holds copies of the motors and servos. Each copy sends its
 commands to the same hub controller as the original, then records them. Making a copy sends
 nothing to the hub. The new `telemetry` passes every call on to the SDK's telemetry, then records
@@ -395,11 +445,16 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
    the logcat buffer before you save it, and this capture keeps them.
 6. Run `adb logcat -c`.
 7. On the Driver Station, choose Restart Robot and wait until it is ready again. Check that
-   `tracer-live.txt` now holds a line `attached folder=...`. This is the go or no-go check. If the
+   `tracer-live.txt` now holds a line `attached folder=...`. Then run **Tracer: Settings and
+   Self-Test**, press init, set the mode to `LOG_ONLY` with dpad down, press X, and write down
+   every self-test line. Press stop. This is the go or no-go check. If the
    line is not there, do not press init. Run `adb logcat -d > logcat-0.txt`, take the Tracer out
    as in step 18, and send back what you have. This stop is for this test only. In a team's normal
    use a failed attach registers nothing, so the Kit's tracer skill goes on without the Tracer.
-8. Pick an iterative TeleOp that drives motors and servos and shows telemetry. Press init. Wait
+8. Pick an iterative TeleOp that drives motors and servos and shows telemetry. Run it once in
+   `LOG_ONLY`: press init, wait 3 seconds, press stop, and check that `tracer-live.txt` has an
+   `init` line with `mode=LOG_ONLY` and a `stop` line. Then set the mode back to `FULL` in the
+   settings OpMode. Press init. Wait
    3 seconds. Check that the Driver Station telemetry looks as it does without the Tracer. Press
    stop without pressing start. Run `adb logcat -d > logcat-0.txt`. Go on only if the telemetry
    looked normal, nothing moved that does not move at init without the Tracer, and
@@ -414,6 +469,8 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 13. Add `Tracer.loopStart();` as the first line inside that OpMode's `while (opModeIsActive())`.
     Reinstall. Repeat steps 9 to 11, saving `logcat-3.txt`.
 14. On the Driver Station, choose Restart Robot. Run any OpMode once more, saving `logcat-4.txt`.
+    If you have the REV Hardware Client, also start manual control once, then check that
+    `tracer-live.txt` has no line for it and that no new Trace appeared.
 15. Run `adb logcat -c`, press init, start and stop on any OpMode, then run
     `adb logcat -s Tracer:I -e '^stop run=' -m 1`. Note whether it printed the stop line and
     returned by itself. Then save `logcat-5.txt` as in step 11.
@@ -433,7 +490,7 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 - The pulled `tracer` folder.
 - `tracer-live.txt`, the six `logcat-*.txt` files (`logcat-0.txt` to `logcat-5.txt`) and the
   output of step 15.
-- Whether step 7 found the `attached` line.
+- Whether step 7 found the `attached` line, and the self-test lines from step 7.
 - What step 1 found.
 - The source of the OpModes you ran.
 - One line per run on what you did and when, for example "init, waited 3 s, held right trigger,
@@ -455,13 +512,19 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
   which is source in the team's project. A team that edits that file can change the order. If
   another listener's stop hook throws, the SDK may skip the Tracer's, and the event loop ends. No
   next init follows. The stop line then comes at Restart Robot, or never if the app dies.
-- `/sdcard/FIRST/tracer/` can be created and written by the Robot Controller app.
+- `/sdcard/FIRST/tracer/` can be created and written by the Robot Controller app. The self-test
+  checks this.
+- The SDK lists **Tracer: Settings and Self-Test** on the Driver Station from a library jar. Its
+  registration method has the shape SDK 12.0.0's scan accepts, but the scan itself needs Android
+  and has not run.
+- Manual control from the REV Hardware Client runs as the SDK's `ManualControlOpMode`, so it makes
+  no Trace.
 - The motor and servo copies drive the real Lynx controllers exactly like the originals. On the
   desktop the hub calls matched call for call.
 - `OpMode.time` gives one loop-time sample per loop on the hub.
 - The hub's `logcat` supports `-e` and `-m` together, and the stop line matches.
-- The cost on the hub's CPU. The desktop benchmark is in `bench/results.txt`. Hub numbers are
-  unknown.
+- The cost on the hub's CPU. The desktop benchmark is in `bench/results.txt`. The self-test
+  measures one record on the hub. Other hub numbers are unknown.
 - The cost per loop on the hub for `addData` with a format or an object.
 - The hardware map copy reads two of the SDK's own fields by reflection, to keep the configured
   order of devices. Android allows this for SDK classes, which ship inside the app. If it fails,
@@ -471,6 +534,7 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 
 ```sh
 ./gradlew build                     # compiles against SDK 12.0.0, runs the tests, builds the jars
+./gradlew build -PftcSdk=11.1.0     # the same against SDK 11.1.0
 ./gradlew build -PftcSdk=11.0.0     # the same against SDK 11.0.0
 ./gradlew bench                     # desktop benchmark, writes bench/results.txt
 ./gradlew sampleTrace               # writes samples/sample-trace.txt and samples/sample-logcat.txt
