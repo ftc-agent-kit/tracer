@@ -37,41 +37,51 @@ final class Run {
         this.hardwareMap = hardwareMap;
     }
 
+    /** The SDK's own hardware map under the OpMode's, which a reused OpMode may still hold from its last run. */
+    static HardwareMap originalHardwareMap(OpMode opMode) {
+        HardwareMap map = opMode.hardwareMap;
+        return map instanceof TracingHardwareMap ? ((TracingHardwareMap) map).original : map;
+    }
+
     /**
      * Builds every piece first and only then assigns the OpMode's fields, so a failure while
-     * building leaves the OpMode exactly as the SDK set it up.
+     * building leaves the OpMode exactly as the SDK set it up. {@code tracingMap} is the
+     * session's copy of the OpMode's hardware map, or null to leave the hardware map alone.
      */
-    static Run begin(OpMode opMode, String opModeName, TracerMode mode, TraceFiles files, int batchCapacity,
-                     int maxNames, LogSink log)
+    static Run begin(OpMode opMode, String opModeName, TracerMode mode, TracingHardwareMap tracingMap, TraceFiles files,
+                     int batchCapacity, int maxNames, LogSink log)
             throws Exception {
         Telemetry tel = opMode.telemetry;
         Telemetry innerTelemetry = tel instanceof TracingTelemetry ? ((TracingTelemetry) tel).inner : tel;
-        HardwareMap map = opMode.hardwareMap;
-        HardwareMap originalMap = map instanceof TracingHardwareMap ? ((TracingHardwareMap) map).original : map;
+        HardwareMap originalMap = originalHardwareMap(opMode);
 
         Recorder recorder = new Recorder(batchCapacity, maxNames);
         boolean linear = opMode instanceof LinearOpMode;
         boolean wrap = mode.wrapsOpMode();
         // OpMode.time is read from telemetry.update(), so without the wrapper an OpMode has no loop signal.
         LoopClock loop = new LoopClock(recorder, wrap && !linear && innerTelemetry != null);
-        TracingHardwareMap tracingMap = !wrap || originalMap == null ? null : new TracingHardwareMap(originalMap, recorder, log);
-        TracingTelemetry tracingTelemetry = !wrap || innerTelemetry == null ? null
-                : new TracingTelemetry(innerTelemetry, recorder, loop, linear ? null : opMode);
+        if (tracingMap != null) tracingMap.bind(recorder);
+        try {
+            TracingTelemetry tracingTelemetry = !wrap || innerTelemetry == null ? null
+                    : new TracingTelemetry(innerTelemetry, recorder, loop, linear ? null : opMode);
 
-        List<RunHeader.Device> devices = tracingMap == null ? new ArrayList<>() : new ArrayList<>(tracingMap.devices());
-        Collections.sort(devices, (a, b) -> a.name.compareTo(b.name));
-        RunHeader header = new RunHeader(opModeName, opMode.getClass().getName(),
-                linear ? "LinearOpMode" : "OpMode", mode, System.currentTimeMillis(), devices);
-        TraceWriter writer = new TraceWriter(recorder, batchCapacity, files, header,
-                new GamepadSampler(opMode, recorder), loop, log);
-
-        Run run = new Run(opMode, recorder, loop, writer, innerTelemetry, originalMap, tracingTelemetry, tracingMap);
-        recorder.text(recorder.lifecycle, Recorder.INIT);
-        writer.start();
-        if (tracingMap != null) opMode.hardwareMap = tracingMap;
-        if (tracingTelemetry != null) opMode.telemetry = tracingTelemetry;
-        current = run;
-        return run;
+            List<RunHeader.Device> devices = tracingMap == null ? new ArrayList<>() : new ArrayList<>(tracingMap.devices());
+            Collections.sort(devices, (a, b) -> a.name.compareTo(b.name));
+            RunHeader header = new RunHeader(opModeName, opMode.getClass().getName(),
+                    linear ? "LinearOpMode" : "OpMode", mode, System.currentTimeMillis(), devices);
+            TraceWriter writer = new TraceWriter(recorder, batchCapacity, files, header,
+                    new GamepadSampler(opMode, recorder), loop, log);
+            Run run = new Run(opMode, recorder, loop, writer, innerTelemetry, originalMap, tracingTelemetry, tracingMap);
+            recorder.text(recorder.lifecycle, Recorder.INIT);
+            writer.start();
+            if (tracingMap != null) opMode.hardwareMap = tracingMap;
+            if (tracingTelemetry != null) opMode.telemetry = tracingTelemetry;
+            current = run;
+            return run;
+        } catch (Throwable t) {
+            if (tracingMap != null) tracingMap.unbind(recorder);
+            throw t;
+        }
     }
 
     void start() {
@@ -83,6 +93,7 @@ final class Run {
     void stop() {
         recorder.text(recorder.lifecycle, Recorder.STOP);
         recorder.stopAccepting();
+        if (hardwareMap != null) hardwareMap.unbind(recorder);
         if (current == this) current = null;
         if (telemetry != null && opMode.telemetry == telemetry) opMode.telemetry = originalTelemetry;
         if (hardwareMap != null && opMode.hardwareMap == hardwareMap) opMode.hardwareMap = originalHardwareMap;

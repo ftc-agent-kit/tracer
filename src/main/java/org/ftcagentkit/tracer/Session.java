@@ -3,6 +3,7 @@ package org.ftcagentkit.tracer;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerImpl;
 import com.qualcomm.robotcore.eventloop.opmode.OpModeManagerNotifier;
+import com.qualcomm.robotcore.hardware.HardwareMap;
 
 import org.firstinspires.ftc.ftccommon.internal.manualcontrol.ManualControlOpMode;
 
@@ -23,6 +24,8 @@ final class Session implements OpModeManagerNotifier.Notifications {
     private final int batchCapacity;
     private final int maxNames;
     private Run run;
+    /** The copy of the SDK's hardware map, kept as long as the SDK keeps the map; null until a FULL run needs it. */
+    private TracingHardwareMap tracingMap;
     /** An OpMode that runs untraced, because its run could not be set up or the mode is OFF, until its stop is logged. */
     private OpMode untraced;
     private String untracedStopLine;
@@ -48,6 +51,9 @@ final class Session implements OpModeManagerNotifier.Notifications {
         String name = null;
         try {
             close();
+            if (opMode instanceof OpModeManagerImpl.DefaultOpMode) return;
+            // OpModeManagerImpl resets its own devices just before this call, for every OpMode but the default.
+            if (tracingMap != null) tracingMap.resetForOpMode();
             if (!isTeamOpMode(opMode)) return;
             name = activeOpModeName.get();
             if (name == null) name = opMode.getClass().getSimpleName();
@@ -58,7 +64,8 @@ final class Session implements OpModeManagerNotifier.Notifications {
                 log.info("off opmode=" + name);
                 return;
             }
-            run = Run.begin(opMode, name, mode, files, batchCapacity, maxNames, log);
+            run = Run.begin(opMode, name, mode, mode.wrapsOpMode() ? tracingMapFor(opMode) : null, files,
+                    batchCapacity, maxNames, log);
         } catch (Throwable t) {
             run = null;
             untraced = opMode;
@@ -75,6 +82,14 @@ final class Session implements OpModeManagerNotifier.Notifications {
         return !(opMode instanceof OpModeManagerImpl.DefaultOpMode
                 || opMode instanceof ManualControlOpMode
                 || opMode instanceof TracerSettings);
+    }
+
+    /** The session's copy of the OpMode's hardware map, made again only if the SDK's map changed. */
+    private TracingHardwareMap tracingMapFor(OpMode opMode) throws ReflectiveOperationException {
+        HardwareMap original = Run.originalHardwareMap(opMode);
+        if (original == null) return null;
+        if (tracingMap == null || tracingMap.original != original) tracingMap = new TracingHardwareMap(original, log);
+        return tracingMap;
     }
 
     static String offStopLine(String opModeName) {

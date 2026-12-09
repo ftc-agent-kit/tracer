@@ -61,6 +61,7 @@ final class Harness {
 
     void init(OpMode opMode) {
         SdkLifecycle.prepare(opMode, configured, services, latest1, latest2);
+        SdkLifecycle.resetHardware(opMode, configured);
         if (traced) session.onOpModePreInit(opMode);
         SdkLifecycle.init(opMode);
     }

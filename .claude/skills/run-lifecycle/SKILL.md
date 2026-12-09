@@ -19,14 +19,16 @@ Each property has a TLA+ name in `formal/run-lifecycle/RunLifecycle.tla`.
 | `StopLineOnlyAfterStop` | A `stop run=` line appears only after the OpMode is over. | An agent pulls a Trace that is still being written. |
 | `EveryStoppedRunGetsStopLine` | Every OpMode that is over gets its stop line in the end. | An agent waits for a line that never comes. |
 | `OwnRunNumber` | Two runs never get the same run number, so never the same Trace file. | Two runs write one file. One Trace is lost, and both logcat lines say the same run. |
+| `DeviceCopiesBoundDuringRun` | While a `FULL` run's OpMode is between init and stop, the session's device copies record into that run's Recorder. | A motor the team keeps in a static field from auto is missing from teleop's Trace, with no sign why. |
+| `BoundOnlyToCurrent` | The device copies record only into `Run.current`. | Commands go to a stopped run's Recorder and vanish, or to a run that never began. |
 
 ## Run it
 
 From the repo root:
 
 ```sh
-formal/run-lifecycle/check.sh             # every check and the drift gate, about 35 s
-formal/run-lifecycle/check.sh --mutants   # also proves each check still fails on its broken variant, about 50 s
+formal/run-lifecycle/check.sh             # every check and the drift gate, about 60 s
+formal/run-lifecycle/check.sh --mutants   # also proves each check still fails on its broken variant, about 2 min
 ```
 
 `check.sh` needs Java 11 or newer and the network once. It downloads `tla2tools.jar` v1.7.4 into `formal/run-lifecycle/`, checks its SHA-256, and git ignores it.
@@ -70,7 +72,9 @@ For each `FAIL`, replay the path against the real code as a Gradle test, one ste
 
 ## Not covered
 
-- Whether any Tracer call can throw into the team's code. `TracingTelemetry`, `TracingHardwareMap`, `TracedMotor`, `TracedServo` and `TracedCRServo` are outside the model.
+- Whether any Tracer call can throw into the team's code. `TracingTelemetry`, and the lookups and device calls of `TracingHardwareMap`, `TracedMotor`, `TracedServo` and `TracedCRServo`, are outside the model. Only the map's `bind` and `unbind` are in it.
+- The reset of the device copies before each init. `StaticHolderTest` covers it against the SDK's own reset.
+- A team thread from an old OpMode that still uses a device copy after the next run began. It records into the new run, as `Tracer.log` does.
 - Other locks on the team's thread, such as `HardwareMap.lock` in `TracingHardwareMap`.
 - Which old Traces `TraceFiles.next` deletes. The model lets any Trace file vanish at any time when `Deletes = TRUE`, which covers deletion by hand and by `next`. It does not model the `LIVE` set that keeps `next` away from a Trace still being written; `TraceLimitsTest.neverDeletesATraceWhoseWriterIsStillGoing` covers that.
 - An app restart, which clears `TraceFiles.HIGHEST_CLAIMED`.
@@ -90,8 +94,10 @@ Sync commit: `0b8167b` (2026-12-09). The model was last confirmed against this c
 
 | File | Functions and lines covered | Model actions | Checks |
 |---|---|---|---|
-| `src/main/java/org/ftcagentkit/tracer/Session.java` | `onOpModePreInit` (`close()`, skips OpModes that are not the team's, reads `TracerMode`, sets `untraced` for OFF, `Run.begin`, catch sets `untraced`), `onOpModePreStart`, `onOpModePostStop` (`run.stop()` or `endUntraced()`), `close` (`endUntraced()`, then stops a run left open), `endUntraced` | `SdkPreInit`, `SessionClose`, `RunBegin`, `SdkPreStart`, `SdkPostStop` | all |
-| `src/main/java/org/ftcagentkit/tracer/Run.java` | `begin` (records init, `writer.start()`, then `current = run`), `start`, `stop` (in order: text(STOP), `stopAccepting`, `current = null`, `requestStop`) | `RunBegin`, `SdkPreStart`, `StopRecord`, `StopAccepting`, `StopRequest` | all |
+| `src/main/java/org/ftcagentkit/tracer/Session.java` | `onOpModePreInit` (`close()`, resets the device copies, skips OpModes that are not the team's, reads `TracerMode`, sets `untraced` for OFF, `Run.begin` with the session's map in FULL, catch sets `untraced`), `onOpModePreStart`, `onOpModePostStop` (`run.stop()` or `endUntraced()`), `close` (`endUntraced()`, then stops a run left open), `endUntraced` | `SdkPreInit`, `SessionClose`, `RunBegin`, `SdkPreStart`, `SdkPostStop` | all |
+| `src/main/java/org/ftcagentkit/tracer/Run.java` | `begin` (binds the map, records init, `writer.start()`, then `current = run`; the catch unbinds), `start`, `stop` (in order: text(STOP), `stopAccepting`, `unbind`, `current = null`, `requestStop`) | `RunBegin`, `SdkPreStart`, `StopRecord`, `StopAccepting`, `StopRequest` | all |
+| `src/main/java/org/ftcagentkit/tracer/TracingHardwareMap.java` | `bind`, `unbind` (only if still bound to that Recorder), and the volatile `rec` its failed lookups record into | `RunBegin`, `StopAccepting` | device-binding |
+| `src/main/java/org/ftcagentkit/tracer/DeviceNames.java` | `bind`, `unbind`, and the one volatile read of `bound` per record | `RunBegin`, `StopAccepting` | device-binding |
 | `src/main/java/org/ftcagentkit/tracer/Recorder.java` | every `synchronized (lock)` block, `appendLocked` (accepting check, capacity, `dropped++`), `swap`, `stopAccepting` | `Record`, `TeamRecord`, `WSample`, `WSwap`, `StopAccepting` | loss-one-run, loss-two-runs |
 | `src/main/java/org/ftcagentkit/tracer/TraceWriter.java` | `run` (read `stopRequested`, sample, drain on stop or fifth tick, break, `finish`), its catch block (`stopAccepting`, `awaitStopRequest`, failed stop line), `open` (sets `opened` to the claim, then opens the claimed file), the `finally` that calls `TraceFiles.release` on `opened`, `drain`, `finish`, `requestStop`, `awaitStopRequest` | `WClaim`, `WOpen`, `WReadStop`, `WSample`, `WSwap`, `WProcess`, `WFinish`, `Fail`, `WFailedStopLine` | all |
 | `src/main/java/org/ftcagentkit/tracer/TraceFiles.java` | `next` (one `synchronized (CLAIMS)` block: lists the folder, picks one more than the highest of the files and `HIGHEST_CLAIMED`, deletes old Traces not in `LIVE`, `createNewFile` with retry), `release` | `WClaim`, `DeleteTrace` | own-run-number, own-run-number-deletes |
@@ -113,3 +119,6 @@ The mutants in `check.sh` and the Java change each one mirrors:
 | `no-claims-lock` | `TraceFiles.next` drops `synchronized (CLAIMS)` and keeps `createNewFile`, so another writer can list the folder between this one picking the number and creating its file | own-run-number (`OwnRunNumber`) |
 | `no-high-water` | `TraceFiles.next` drops `HIGHEST_CLAIMED` and trusts only the files on disk | own-run-number-deletes (`OwnRunNumber`) |
 | `untraced-dropped-at-init` | `onOpModePreInit` sets `untraced = null` without the failed stop line, as before the F2 fix | stop-line-comes-untraced (`EveryStoppedRunGetsStopLine`) |
+| `no-unbind-at-stop` | `Run.stop` no longer calls `hardwareMap.unbind(recorder)` | device-binding (`BoundOnlyToCurrent`) |
+| `no-unbind-on-throw` | `Run.begin` binds the map, then throws, and its catch no longer unbinds | device-binding (`BoundOnlyToCurrent`) |
+| `no-bind` | `Run.begin` hands the OpMode the session's map without binding it | device-binding (`DeviceCopiesBoundDuringRun`) |

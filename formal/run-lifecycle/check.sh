@@ -17,6 +17,7 @@ JAR="$HERE/tla2tools.jar"
 
 ALL='{"Run.begin", "TraceFiles.next", "open", "drain", "finish"}'
 WRITER='{"TraceFiles.next", "open", "drain", "finish"}'
+BEGIN='{"Run.begin"}'
 
 # name | constants | properties | expected ("pass" or a known finding id)
 CHECKS="
@@ -27,6 +28,7 @@ stop-line-comes-traced|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = $WRITER Dele
 stop-line-comes-untraced|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = $ALL Deletes = FALSE|PROPERTY EveryStoppedRunGetsStopLine|pass
 own-run-number|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = {} Deletes = FALSE|INVARIANT OwnRunNumber|pass
 own-run-number-deletes|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = {} Deletes = TRUE|INVARIANT OwnRunNumber|pass
+device-binding|N = 2 Cap = 1 TeamRecs = 0 Pads = 0 FailAt = $BEGIN Deletes = FALSE|INVARIANT DeviceCopiesBoundDuringRun INVARIANT BoundOnlyToCurrent|pass
 "
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/run-lifecycle.XXXXXX")"
@@ -115,9 +117,9 @@ mutate() {
       # Order becomes rec, req, acc, done. Run.stop now returns after stopAccepting, so sdkPhase moves there.
       perl -0pi -e 's/(\/\\ Record\(r, "stop"\)\n    \/\\ stopPc\x27 = \[stopPc EXCEPT !\[r\] = )"acc"/$1"req"/;
         s/(\/\\ current\x27 = IF current = r THEN 0 ELSE current\n    \/\\ stopPc\x27 = \[stopPc EXCEPT !\[r\] = )"req"\]\n/$1"done"]\n    \/\\ sdkPhase\x27 = IF sdkPhase = "poststop" THEN "stopped" ELSE sdkPhase\n/;
-        s/UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, stopIssued,\n                   active, dropped/UNCHANGED <<sdkRun, sessionRun, untraced, stopIssued,\n                   active, dropped/;
+        s/UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, fullRuns, stopIssued,\n                   active, dropped/UNCHANGED <<sdkRun, sessionRun, untraced, fullRuns, stopIssued,\n                   active, dropped/;
         s/(\/\\ stopRequested\x27 = \[stopRequested EXCEPT !\[r\] = TRUE\]\n    \/\\ stopPc\x27 = \[stopPc EXCEPT !\[r\] = )"done"\]\n    \/\\ sdkPhase\x27 = IF sdkPhase = "poststop" THEN "stopped" ELSE sdkPhase\n/$1"acc"]\n/;
-        s/UNCHANGED <<sdkRun, sessionRun, untraced, current, stopIssued, recVars,/UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, current, stopIssued, recVars,/' "$2" ;;
+        s/UNCHANGED <<sdkRun, sessionRun, untraced, current, bound, fullRuns, stopIssued, recVars,/UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, current, bound, fullRuns, stopIssued, recVars,/' "$2" ;;
     break-before-drain)  # TraceWriter.run: "if (stopping) break;" moved up, right after reading stopRequested
       perl -0pi -e 's/\/\\ wpc\x27 = \[wpc EXCEPT !\[r\] = "sample"\]/\/\\ wpc\x27 = [wpc EXCEPT ![r] = IF stopRequested[r] THEN "finish" ELSE "sample"]/;
                     s/IF stopping\[r\] THEN \{"swap"\} ELSE \{"swap", "tick"\}/{"swap", "tick"}/;
@@ -162,6 +164,13 @@ mutate() {
     untraced-dropped-at-init)  # Session.onOpModePreInit and close() clear untraced without its stop line, as before the F2 fix
       perl -0pi -e 's/stopLines\x27 = IF untraced # 0 THEN \[stopLines EXCEPT !\[untraced\] = \@ \+ 1\] ELSE stopLines/stopLines\x27 = stopLines/;
                     s/; close\(\) logs the failed stop line of untraced OpMode /; untraced = null drops untraced OpMode /' "$2" ;;
+    no-unbind-at-stop)  # Run.stop no longer calls hardwareMap.unbind(recorder)
+      perl -0pi -e 's/\/\\ bound\x27 = IF bound = r THEN 0 ELSE bound\n//;
+                    s/(UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, )fullRuns, stopIssued,/$1bound, fullRuns, stopIssued,/' "$2" ;;
+    no-unbind-on-throw)  # Run.begin binds the map, then throws, and its catch no longer unbinds
+      perl -0pi -e 's/UNCHANGED <<current, bound, fullRuns, recVars, wpc>>/UNCHANGED <<current, fullRuns, recVars, wpc>>\n          \/\\ bound\x27 = r/' "$2" ;;
+    no-bind)  # Run.begin hands the OpMode the session's map without binding it, as copies made per run would need
+      perl -0pi -e 's/bound\x27 = IF full THEN r ELSE bound/bound\x27 = bound/' "$2" ;;
   esac
 }
 
@@ -177,6 +186,9 @@ old-next|own-run-number|FAIL
 no-claims-lock|own-run-number|FAIL
 no-high-water|own-run-number-deletes|FAIL
 untraced-dropped-at-init|stop-line-comes-untraced|FAIL
+no-unbind-at-stop|device-binding|FAIL
+no-unbind-on-throw|device-binding|FAIL
+no-bind|device-binding|FAIL
 "
 
 check_line() { echo "$CHECKS" | grep "^$1|"; }

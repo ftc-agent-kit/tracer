@@ -386,6 +386,14 @@ commands to the same hub controller as the original, then records them. Making a
 nothing to the hub. The new `telemetry` passes every call on to the SDK's telemetry, then records
 it.
 
+The Tracer makes the copies once and keeps them until Restart Robot, as the SDK keeps its own
+devices. A motor your auto keeps in a static field is the same object teleop gets from
+`hardwareMap`, and teleop's Trace records it. Before each OpMode's init, the SDK resets each
+device's direction, and each servo's `scaleRange`. The Tracer resets the copies the same way, and
+sends nothing more to the hub. In modes `LOG_ONLY` and `OFF` the copies record nothing, and the
+OpMode gets the SDK's own devices. A device an OpMode kept from a `LOG_ONLY` or `OFF` run is the
+SDK's own device, so a later `FULL` run does not record it.
+
 Records go into memory on the OpMode thread. A separate thread writes the file every 100 ms. The
 OpMode thread does no file access. Your code never runs on the Tracer's thread.
 
@@ -418,9 +426,9 @@ Three things can differ.
   the `Telemetry` interface is fine.
 - The SDK's warning about one config entry being used through two different drivers does not
   appear.
-- `hardwareMap.getAll(...)` takes its order from a `HashSet` in the SDK, so the order of the motor
-  and servo copies can change from run to run, where without the Tracer it stays the same for the
-  whole app session (read from the SDK's code, not yet seen on a hub).
+- `hardwareMap.getAll(...)` takes its order from a `HashSet` in the SDK, so the copies can come
+  back in a different order than the SDK's own devices would. The order stays the same until
+  Restart Robot, with or without the Tracer (read from the SDK's code, not yet seen on a hub).
 
 ## For the first robot run
 
@@ -520,7 +528,10 @@ OpMode, telemetry and hardware map classes, with a fake hub controller.
 - Manual control from the REV Hardware Client runs as the SDK's `ManualControlOpMode`, so it makes
   no Trace.
 - The motor and servo copies drive the real Lynx controllers exactly like the originals. On the
-  desktop the hub calls matched call for call.
+  desktop the hub calls matched call for call, also for an auto and a teleop that share devices
+  through a static field.
+- The SDK resets its devices before each OpMode's init, as in its 11.0.0 to 12.0.0 bytecode, and
+  the copies' reset matches it.
 - `OpMode.time` gives one loop-time sample per loop on the hub.
 - The hub's `logcat` supports `-e` and `-m` together, and the stop line matches.
 - The cost on the hub's CPU. The desktop benchmark is in `bench/results.txt`. The self-test

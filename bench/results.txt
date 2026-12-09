@@ -1,22 +1,22 @@
 Tracer desktop benchmark. Not a Control Hub measurement.
 java 17.0.18 OpenJDK 64-Bit Server VM, Mac OS X aarch64, 8 cores
-load average at start 33.53
+load average at start 6.21
 5 timed rounds after 1 warmup round; each round runs every side in turn, 20 bursts of 3000 calls, 30 ms pause between bursts
 values change on every call, so every record is a change the writer must write
 
 ns per call on the calling thread: median of round means [min .. max]; bytes allocated per call
-  Tracer.log(name, double), nothing attached          17.1 ns  [1.1 .. 24.9]
-  DcMotorImplEx.setPower, no Tracer (baseline)       127.6 ns  [30.2 .. 394.7]  72.000 B/call
-  TracedMotor.setPower                               165.7 ns  [51.3 .. 241.4]  72.000 B/call
-  Recorder.num alone (the record a command adds)      47.3 ns  [26.9 .. 65.9]  0.000 B/call
-  Tracer.log(name, double)                            54.9 ns  [38.7 .. 102.5]  0.000 B/call
-  Tracer.log(name, boolean)                           60.2 ns  [24.4 .. 75.8]  0.000 B/call
-  Tracer.log(name, String)                            61.4 ns  [29.0 .. 78.0]  0.000 B/call
-  addData "%.2f" 1 double, Tracer's part            1140.2 ns  [781.5 .. 1253.2]  636.901 B/call
-  addData "%.2f %.2f %.2f" 3 floats, Tracer's part  2814.3 ns  [1147.8 .. 2899.1]  1197.261 B/call
-TracedMotor.setPower minus baseline: 38.1 ns per command
+  Tracer.log(name, double), nothing attached          19.9 ns  [1.4 .. 24.1]
+  DcMotorImplEx.setPower, no Tracer (baseline)       178.1 ns  [97.2 .. 199.3]  72.000 B/call
+  TracedMotor.setPower                               218.6 ns  [152.2 .. 228.5]  72.000 B/call
+  Recorder.num alone (the record a command adds)      47.4 ns  [46.6 .. 50.4]  0.000 B/call
+  Tracer.log(name, double)                            55.8 ns  [53.8 .. 71.5]  0.000 B/call
+  Tracer.log(name, boolean)                           57.6 ns  [51.6 .. 152.0]  0.000 B/call
+  Tracer.log(name, String)                            59.4 ns  [53.2 .. 146.4]  0.000 B/call
+  addData "%.2f" 1 double, Tracer's part             930.9 ns  [868.7 .. 1435.6]  660.901 B/call
+  addData "%.2f %.2f %.2f" 3 floats, Tracer's part  2380.4 ns  [2332.0 .. 2413.3]  1197.261 B/call
+TracedMotor.setPower minus baseline: 40.5 ns per command
 
-writer thread CPU: 393.2 ns per record (2520000 records, 990.8 ms CPU, includes file writes)
+writer thread CPU: 575.9 ns per record (2520000 records, 1451.2 ms CPU, includes file writes)
 
 did the work happen:
   dev:intake.setPower    calls in Trace summary 360000, expected 360000
@@ -26,4 +26,4 @@ did the work happen:
   log:text               calls in Trace summary 360000, expected 360000
   tel:format1            calls in Trace summary 360000, expected 360000
   tel:format3            calls in Trace summary 360000, expected 360000
-  dropped 0, faults 0, truncated false, Trace bytes 82709807
+  dropped 0, faults 0, truncated false, Trace bytes 82717891

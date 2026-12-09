@@ -39,6 +39,9 @@ VARIABLES
     sessionRun,    \* Session.run (0 = null)
     untraced,      \* Session.untraced (0 = null)
     current,       \* Run.current (0 = null)
+    bound,         \* the run whose Recorder the session's device copies record into (0 = none):
+                   \* TracingHardwareMap.bind / unbind
+    fullRuns,      \* ghost: the runs Run.begin began in mode FULL
     stopPc,        \* progress of Run.stop(r): "no" | "rec" | "acc" | "req" | "done"
     stopIssued,    \* ghost: the SDK has stopped OpMode r, or inited the next one
     \* Recorder, one per run
@@ -65,17 +68,17 @@ VARIABLES
     padLeft,
     step           \* label of the last step, for the counterexample; not in VIEW
 
-vars == <<sdkRun, sdkPhase, sessionRun, untraced, current, stopPc, stopIssued,
+vars == <<sdkRun, sdkPhase, sessionRun, untraced, current, bound, fullRuns, stopPc, stopIssued,
           accepting, active, dropped, lockHeld, accepted,
           wpc, stopRequested, stopping, inflight, processed, wDropped, wFailed,
           chosen, files, highClaimed, stopLines, teamLeft, padLeft, step>>
 
-View == <<sdkRun, sdkPhase, sessionRun, untraced, current, stopPc, stopIssued,
+View == <<sdkRun, sdkPhase, sessionRun, untraced, current, bound, fullRuns, stopPc, stopIssued,
           accepting, active, dropped, lockHeld, accepted,
           wpc, stopRequested, stopping, inflight, processed, wDropped, wFailed,
           chosen, files, highClaimed, stopLines, teamLeft, padLeft>>
 
-sdkVars == <<sdkRun, sdkPhase, sessionRun, untraced, current, stopPc, stopIssued>>
+sdkVars == <<sdkRun, sdkPhase, sessionRun, untraced, current, bound, fullRuns, stopPc, stopIssued>>
 recVars == <<accepting, active, dropped, lockHeld, accepted>>
 wVars   == <<wpc, stopRequested, stopping, inflight, processed, wDropped, wFailed, chosen, files,
             highClaimed>>
@@ -86,6 +89,8 @@ Init ==
     /\ sessionRun = 0
     /\ untraced = 0
     /\ current = 0
+    /\ bound = 0
+    /\ fullRuns = {}
     /\ stopPc = [r \in Runs |-> "no"]
     /\ stopIssued = [r \in Runs |-> FALSE]
     /\ accepting = [r \in Runs |-> TRUE]
@@ -142,7 +147,7 @@ SdkPreInit ==
                               \o " (Session.onOpModePreInit)"
                \o (IF untraced # 0 THEN "; close() logs the failed stop line of untraced OpMode "
                                        \o ToString(untraced) ELSE "")
-    /\ UNCHANGED <<sessionRun, current, stopPc, recVars, wVars, teamLeft, padLeft>>
+    /\ UNCHANGED <<sessionRun, current, bound, fullRuns, stopPc, recVars, wVars, teamLeft, padLeft>>
 
 (* Session.close(): if (run != null && Run.current == run) run.stop(). *)
 SessionClose ==
@@ -150,13 +155,15 @@ SessionClose ==
     /\ sessionRun # 0 /\ current = sessionRun /\ stopPc[sessionRun] = "no"
     /\ stopPc' = [stopPc EXCEPT ![sessionRun] = "rec"]
     /\ step' = "Session.close() stops run " \o ToString(sessionRun) \o ", left open"
-    /\ UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, current, stopIssued,
+    /\ UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, current, bound, fullRuns, stopIssued,
                    recVars, wVars, stopLines, teamLeft, padLeft>>
 
-(* Run.begin: records init, writer.start(), then Run.current = run. It throws only *)
-(* before writer.start(); then Session logs "not tracing this run". The mode OFF  *)
-(* takes the same branch without calling Run.begin: Session keeps the OpMode in   *)
-(* untraced and owes it one stop line, so one branch models both.                 *)
+(* Run.begin: in mode FULL binds the session's TracingHardwareMap to the run's   *)
+(* Recorder, records init, writer.start(), then Run.current = run. In LOG_ONLY  *)
+(* it binds nothing. It throws only before writer.start(), and its catch        *)
+(* unbinds what it bound; then Session logs "not tracing this run". The mode    *)
+(* OFF takes the same branch without calling Run.begin: Session keeps the       *)
+(* OpMode in untraced and owes it one stop line, so one branch models both.     *)
 RunBegin ==
     LET r == sdkRun IN
     /\ sdkPhase = "preinit"
@@ -168,15 +175,18 @@ RunBegin ==
           /\ sessionRun' = r
           /\ current' = r
           /\ wpc' = [wpc EXCEPT ![r] = "list"]
-          /\ step' = "Run.begin(" \o ToString(r) \o ") records init and starts writer "
-                     \o ToString(r)
+          /\ \E full \in BOOLEAN :
+                /\ bound' = IF full THEN r ELSE bound
+                /\ fullRuns' = IF full THEN fullRuns \cup {r} ELSE fullRuns
+                /\ step' = "Run.begin(" \o ToString(r) \o ") in mode " \o (IF full THEN "FULL" ELSE "LOG_ONLY")
+                           \o " records init and starts writer " \o ToString(r)
           /\ UNCHANGED <<untraced, accepting, lockHeld>>
        \/ /\ "Run.begin" \in FailAt
           /\ sessionRun' = 0
           /\ untraced' = r
           /\ step' = "Run.begin(" \o ToString(r) \o ") throws, or the mode is OFF; run "
                      \o ToString(r) \o " is untraced"
-          /\ UNCHANGED <<current, recVars, wpc>>
+          /\ UNCHANGED <<current, bound, fullRuns, recVars, wpc>>
     /\ UNCHANGED <<sdkRun, stopPc, stopIssued, stopRequested, stopping, inflight,
                    processed, wDropped, wFailed, chosen, files, highClaimed, stopLines, teamLeft, padLeft>>
 
@@ -189,7 +199,7 @@ SdkPreStart ==
        THEN ~lockHeld[r] /\ Record(r, "start")
        ELSE UNCHANGED <<active, dropped, accepted>>
     /\ step' = "SDK starts OpMode " \o ToString(r) \o " (Run.start records start)"
-    /\ UNCHANGED <<sdkRun, sessionRun, untraced, current, stopPc, stopIssued,
+    /\ UNCHANGED <<sdkRun, sessionRun, untraced, current, bound, fullRuns, stopPc, stopIssued,
                    accepting, lockHeld, wVars, stopLines, teamLeft, padLeft>>
 
 (* Session.onOpModePostStop: run.stop() for a traced run; for an untraced run, *)
@@ -210,26 +220,28 @@ SdkPostStop ==
        ELSE /\ sdkPhase' = "stopped"
             /\ UNCHANGED <<untraced, stopLines, stopPc>>
     /\ step' = "SDK stops OpMode " \o ToString(r) \o " (Session.onOpModePostStop)"
-    /\ UNCHANGED <<sdkRun, sessionRun, current, recVars, wVars, teamLeft, padLeft>>
+    /\ UNCHANGED <<sdkRun, sessionRun, current, bound, fullRuns, recVars, wVars, teamLeft, padLeft>>
 
 (* Run.stop, in its order: recorder.text(STOP); recorder.stopAccepting();     *)
-(* Run.current = null; restore fields; writer.requestStop().                 *)
+(* hardwareMap.unbind(recorder); Run.current = null; restore fields;         *)
+(* writer.requestStop().                                                     *)
 StopRecord(r) ==
     /\ stopPc[r] = "rec"
     /\ ~lockHeld[r]
     /\ Record(r, "stop")
     /\ stopPc' = [stopPc EXCEPT ![r] = "acc"]
     /\ step' = "Run.stop(" \o ToString(r) \o ") records stop"
-    /\ UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, current, stopIssued,
+    /\ UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, current, bound, fullRuns, stopIssued,
                    accepting, lockHeld, wVars, stopLines, teamLeft, padLeft>>
 
 StopAccepting(r) ==
     /\ stopPc[r] = "acc"
     /\ accepting' = [accepting EXCEPT ![r] = FALSE]
+    /\ bound' = IF bound = r THEN 0 ELSE bound
     /\ current' = IF current = r THEN 0 ELSE current
     /\ stopPc' = [stopPc EXCEPT ![r] = "req"]
-    /\ step' = "Run.stop(" \o ToString(r) \o ") calls recorder.stopAccepting()"
-    /\ UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, stopIssued,
+    /\ step' = "Run.stop(" \o ToString(r) \o ") calls recorder.stopAccepting() and unbinds the device copies"
+    /\ UNCHANGED <<sdkRun, sdkPhase, sessionRun, untraced, fullRuns, stopIssued,
                    active, dropped, lockHeld, accepted, wVars, stopLines, teamLeft, padLeft>>
 
 StopRequest(r) ==
@@ -238,7 +250,7 @@ StopRequest(r) ==
     /\ stopPc' = [stopPc EXCEPT ![r] = "done"]
     /\ sdkPhase' = IF sdkPhase = "poststop" THEN "stopped" ELSE sdkPhase
     /\ step' = "Run.stop(" \o ToString(r) \o ") calls writer.requestStop()"
-    /\ UNCHANGED <<sdkRun, sessionRun, untraced, current, stopIssued, recVars,
+    /\ UNCHANGED <<sdkRun, sessionRun, untraced, current, bound, fullRuns, stopIssued, recVars,
                    wpc, stopping, inflight, processed, wDropped, wFailed, chosen, files,
                    highClaimed, stopLines, teamLeft, padLeft>>
 
@@ -429,6 +441,17 @@ OwnRunNumber ==
 (* while it claims, opens, writes or closes the file.                          *)
 LoopNeverWaitsOnDisk ==
     \A r \in Runs : wpc[r] \in {"list", "open", "process", "finish"} => ~lockHeld[r]
+
+(* A device the team keeps in a static field records into the run that uses it: *)
+(* while a FULL run's OpMode is between init and stop, the copies are bound to   *)
+(* that run's Recorder.                                                         *)
+DeviceCopiesBoundDuringRun ==
+    (sdkRun \in fullRuns /\ sdkPhase \in {"inited", "started"} /\ sessionRun = sdkRun)
+        => bound = sdkRun
+
+(* The copies record only into Run.current: never into a run that has stopped, *)
+(* nor into one Run.begin gave up on.                                          *)
+BoundOnlyToCurrent == bound # 0 => bound = current
 
 (* Every OpMode that stopped gets its "stop run=" line. *)
 EveryStoppedRunGetsStopLine == \A r \in Runs : stopIssued[r] ~> stopLines[r] > 0

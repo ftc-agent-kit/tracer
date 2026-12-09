@@ -56,7 +56,7 @@ public class TracingHardwareMapTest {
             VoltageSensor second = driver("second");
             configured.put("sensor", Arrays.<HardwareDevice>asList(first, second));
             configured.voltageSensor.putLocal("sensor", first);
-            TracingHardwareMap tracing = new TracingHardwareMap(configured, new Recorder(64, 64), LogSink.LOGCAT);
+            TracingHardwareMap tracing = new TracingHardwareMap(configured, LogSink.LOGCAT);
 
             assertSame(configured.get("sensor"), tracing.get("sensor"));
             assertSame(first, tracing.get("sensor"));
@@ -113,7 +113,7 @@ public class TracingHardwareMapTest {
         configured.dcMotor.put("arm", motor);
         configured.servo.put("arm", servo);
         hub.clearCalls();
-        TracingHardwareMap tracing = new TracingHardwareMap(configured, new Recorder(64, 64), LogSink.LOGCAT);
+        TracingHardwareMap tracing = new TracingHardwareMap(configured, LogSink.LOGCAT);
 
         // Copying a motor reads its type; LynxDcMotorController.getMotorType returns a cached field.
         List<String> sent = new ArrayList<>(hub.calls());

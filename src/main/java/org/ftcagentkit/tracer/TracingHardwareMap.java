@@ -22,25 +22,50 @@ import java.util.TreeSet;
  * names as the configured map, except that each motor, servo and CR servo is a traced copy on the
  * same port. It records every lookup that fails, through {@code get}, {@code tryGet} or a typed
  * mapping such as {@code hardwareMap.dcMotor.get}.
+ *
+ * <p>The SDK hands every OpMode the same map and the same devices until Restart Robot, so the
+ * {@link Session} keeps one of these, and its copies, for as long as the configured map. A copy
+ * an OpMode keeps in a static field is then still the copy the next OpMode looks up. Each traced
+ * run binds the map to its recorder; unbound, it records nothing.
  */
 final class TracingHardwareMap extends HardwareMap {
     final HardwareMap original;
-    private final Recorder rec;
+    private volatile Recorder rec;
     private final Map<HardwareDevice, HardwareDevice> tracedByReal = new IdentityHashMap<>();
+    private final List<TracedDevice> copies = new ArrayList<>();
+    /** Devices that could not be copied; each traced run counts them as faults. */
+    private final List<Throwable> copyFaults = new ArrayList<>();
     private final List<RunHeader.Device> devices = new ArrayList<>();
     /** True while the base {@code get} runs, which calls {@code tryGet} itself. Guarded by lock. */
     private boolean insideGet;
 
-    TracingHardwareMap(HardwareMap original, Recorder rec, LogSink log) throws ReflectiveOperationException {
+    TracingHardwareMap(HardwareMap original, LogSink log) throws ReflectiveOperationException {
         super(original.appContext, null);
         this.original = original;
-        this.rec = rec;
         replaceMappings();
         copyDevices(log);
     }
 
     List<RunHeader.Device> devices() {
         return devices;
+    }
+
+    /** Registers every copy's names in {@code recorder}, in the configured order, and records into it from now on. */
+    void bind(Recorder recorder) {
+        for (TracedDevice d : copies) d.names().bind(recorder);
+        for (Throwable t : copyFaults) recorder.fault(t);
+        rec = recorder;
+    }
+
+    /** Stops recording into {@code recorder}, if it is still the one bound. */
+    void unbind(Recorder recorder) {
+        if (rec == recorder) rec = null;
+        for (TracedDevice d : copies) d.names().unbind(recorder);
+    }
+
+    /** Called where the SDK resets the configured devices, before each OpMode's init. */
+    void resetForOpMode() {
+        for (TracedDevice d : copies) d.resetForOpMode();
     }
 
     private void replaceMappings() throws IllegalAccessException {
@@ -75,6 +100,7 @@ final class TracingHardwareMap extends HardwareMap {
                     Set<String> names = original.getNamesOf(real);
                     device = traced(real, names.isEmpty() ? n : new TreeSet<>(names).first(), log);
                     tracedByReal.put(real, device);
+                    if (device instanceof TracedDevice) copies.add((TracedDevice) device);
                 }
                 devices.add(new RunHeader.Device(n, real.getClass().getSimpleName(), device != real));
                 put(n, device);
@@ -99,11 +125,11 @@ final class TracingHardwareMap extends HardwareMap {
     private HardwareDevice traced(HardwareDevice real, String name, LogSink log) {
         try {
             Class<?> c = real.getClass();
-            if (c == DcMotorImplEx.class) return new TracedMotor((DcMotorImplEx) real, name, rec);
-            if (c == ServoImplEx.class) return new TracedServo((ServoImplEx) real, name, rec);
-            if (c == CRServoImplEx.class) return new TracedCRServo((CRServoImplEx) real, name, rec);
+            if (c == DcMotorImplEx.class) return new TracedMotor((DcMotorImplEx) real, name);
+            if (c == ServoImplEx.class) return new TracedServo((ServoImplEx) real, name);
+            if (c == CRServoImplEx.class) return new TracedCRServo((CRServoImplEx) real, name);
         } catch (Throwable t) {
-            rec.fault(t);
+            copyFaults.add(t);
             log.warn("could not trace device " + name + "; it is passed through unrecorded", t);
         }
         return real;
@@ -115,7 +141,7 @@ final class TracingHardwareMap extends HardwareMap {
             try {
                 return super.get(classOrInterface, deviceName);
             } catch (IllegalArgumentException e) {
-                rec.lookupFailed(Recorder.LOOKUP_GET, classOrInterface, deviceName);
+                lookupFailed(Recorder.LOOKUP_GET, classOrInterface, deviceName);
                 throw e;
             } finally {
                 insideGet = false;
@@ -127,7 +153,7 @@ final class TracingHardwareMap extends HardwareMap {
         synchronized (lock) {
             T result = super.tryGet(classOrInterface, deviceName);
             if (result == null && !insideGet) {
-                rec.lookupFailed(Recorder.LOOKUP_TRY_GET, classOrInterface, deviceName);
+                lookupFailed(Recorder.LOOKUP_TRY_GET, classOrInterface, deviceName);
             }
             return result;
         }
@@ -137,7 +163,7 @@ final class TracingHardwareMap extends HardwareMap {
         try {
             return super.get(deviceName);
         } catch (IllegalArgumentException e) {
-            rec.lookupFailed(Recorder.LOOKUP_GET, null, deviceName);
+            lookupFailed(Recorder.LOOKUP_GET, null, deviceName);
             throw e;
         }
     }
@@ -147,6 +173,11 @@ final class TracingHardwareMap extends HardwareMap {
         T real = original.get(classOrInterface, serialNumber);
         HardwareDevice traced = real == null ? null : tracedByReal.get(real);
         return traced == null ? real : classOrInterface.cast(traced);
+    }
+
+    private void lookupFailed(int call, Class<?> requested, String deviceName) {
+        Recorder r = rec;
+        if (r != null) r.lookupFailed(call, requested, deviceName);
     }
 
     private static int indexOfIdentity(List<?> list, Object o) {
@@ -163,7 +194,7 @@ final class TracingHardwareMap extends HardwareMap {
             try {
                 return super.get(deviceName);
             } catch (IllegalArgumentException e) {
-                rec.lookupFailed(Recorder.LOOKUP_MAPPING_GET, getDeviceTypeClass(), deviceName);
+                lookupFailed(Recorder.LOOKUP_MAPPING_GET, getDeviceTypeClass(), deviceName);
                 throw e;
             }
         }

@@ -25,6 +25,22 @@ public final class SdkLifecycle {
         opMode.resetRuntime();
     }
 
+    /**
+     * What {@code runActiveOpMode} does after the swap and before {@code callActiveOpModeInit}, in
+     * SDK 11.0.0 to 12.0.0: every OpMode but the default one gets the manager's devices reset.
+     * The manager resets motors and servos first, then the rest; each device once.
+     */
+    public static void resetHardware(OpMode opMode, HardwareMap managerMap) {
+        if (opMode instanceof OpModeManagerImpl.DefaultOpMode) return;
+        java.util.Set<com.qualcomm.robotcore.hardware.HardwareDevice> done = new java.util.LinkedHashSet<>();
+        done.addAll(managerMap.getAll(com.qualcomm.robotcore.hardware.DcMotor.class));
+        done.addAll(managerMap.getAll(com.qualcomm.robotcore.hardware.Servo.class));
+        for (com.qualcomm.robotcore.hardware.HardwareDevice d : done) d.resetDeviceConfigurationForOpMode();
+        for (com.qualcomm.robotcore.hardware.HardwareDevice d : managerMap.unsafeIterable()) {
+            if (!done.contains(d)) d.resetDeviceConfigurationForOpMode();
+        }
+    }
+
     public static void init(OpMode opMode) {
         opMode.internalInit();
     }
